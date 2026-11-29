@@ -14,8 +14,19 @@ if (!outDir || !run) { console.log("usage: node tools/upload-pages.js <out dir> 
 const aws = (args, opts) => execFileSync("aws", args.concat(["--endpoint-url", process.env.R2], args[1] === "ls" ? [] : ["--only-show-errors"]), opts || { stdio: "inherit" });
 const SRC = path.join(path.resolve(outDir), "pages"), BUCKET = "s3://ggdata/pages";
 
-aws(["s3", "sync", SRC, BUCKET, "--exclude", "*.json", "--content-type", "application/octet-stream"]);
-aws(["s3", "sync", SRC, BUCKET, "--exclude", "*", "--include", "*.json", "--content-type", "application/json"]);
+// R2 now and then loses a part of a large upload (InvalidPart) and the sync gives up. Running it again only sends
+// what didn't arrive, so try a few times before failing the run.
+const retry = (args, tries) => {
+  for (let i = 1; ; i++) {
+    try { return aws(args); } catch (e) {
+      if (i >= tries) throw e;
+      console.log("Upload failed, trying again in " + 30 * i + " s");
+      execFileSync("sleep", [String(30 * i)]);
+    }
+  }
+};
+retry(["s3", "sync", SRC, BUCKET, "--exclude", "*.json", "--content-type", "application/octet-stream"], 3);
+retry(["s3", "sync", SRC, BUCKET, "--exclude", "*", "--include", "*.json", "--content-type", "application/json"], 3);
 console.log("Uploaded the pages of run " + run);
 
 // pages/<plat>/<n>/<run>.bin: by shard, newest first; all but the two newest deleted
