@@ -21,6 +21,7 @@
   --cds-radius: 8px;
   --cds-chart-grid: #e6e9ee; --cds-chart-muted: #a3aab5; --cds-text-secondary: #5d6573;
   --cds-surface-popover: #ffffff; --cds-border: #d3d8df; --cds-shadow-popover: 0 6px 20px rgba(20, 30, 50, .14);
+  --series-1: #257de0; --series-2: #f47230;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -29,6 +30,7 @@
     --color-ok: #4cc283; --color-warn: #e0a84a; --color-bad: #f07070;
     --cds-chart-grid: #262b33; --cds-chart-muted: #6b7380; --cds-text-secondary: #9aa2ae;
     --cds-surface-popover: #1f232b; --cds-border: #353b46; --cds-shadow-popover: 0 6px 20px rgba(0, 0, 0, .5);
+    --series-1: #338ced; --series-2: #e76624;
     color-scheme: dark;
   }
 }
@@ -96,6 +98,16 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font: 14p
 .gg-btn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
 .gg-empty { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: var(--cds-pad-md) 0; }
 .gg-nets { display: flex; flex-wrap: wrap; gap: 4px; }
+.gg-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--cds-gap-lg); }
+.gg-pair > div { display: flex; flex-direction: column; gap: var(--cds-gap-sm); min-width: 0; }
+.gg-pair h3, .gg-tops h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0; }
+.gg-chart.gg-small { min-height: 220px; }
+.gg-tops { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--cds-gap-lg); }
+.gg-tops td:first-child { word-break: break-all; }
+.gg-note { font-size: var(--cds-font-size-caption); color: var(--color-warn); }
+.gg-legend i.gg-line { width: 14px; height: 2px; border-radius: 1px; }
+.gg details.gg-days summary { cursor: pointer; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.gg details.gg-days .gg-scroll { margin-top: var(--cds-gap-sm); max-height: 360px; overflow: auto; }
 .gg details.gg-foot summary { cursor: pointer; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .gg details.gg-foot p { margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); max-width: 70ch; line-height: 1.5; }
 </style>
@@ -113,6 +125,40 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font: 14p
     <div class="gg-tile" id="kpi-failed"><span class="gg-label">Failed or cancelled</span><span class="gg-big" data-draw="k-failed" data-source="kpis" data-field="notOk" data-row="0">—</span><span class="gg-sub"><span data-draw="k-missed" data-source="kpis" data-field="missed" data-row="0">—</span> scheduled runs that never started</span></div>
     <div class="gg-tile" id="kpi-posts"><span class="gg-label">Social posts</span><span class="gg-big" data-draw="k-posts" data-source="kpis" data-field="posts" data-row="0">—</span><span class="gg-sub"><span data-draw="k-postfail" data-source="kpis" data-field="postsProblem" data-row="0">—</span> with a network that failed</span></div>
     <div class="gg-tile" id="kpi-queue"><span class="gg-label">Posts waiting in the queue</span><span class="gg-big" data-draw="k-waiting" data-source="kpis" data-field="waiting" data-row="0">—</span><span class="gg-sub">at the last queue run, <span data-draw="k-waiting-at">—</span></span></div>
+  </section>
+
+  <section class="gg-sec" id="traffic">
+    <header><h2>Site traffic</h2><p class="gg-muted">gamedealtrack.com over the last <span data-draw="t-days">30</span> days, from Cloudflare. All traffic is every request Cloudflare served (people, bots, the app, crawlers). Real people is Cloudflare Web Analytics: a page view counts only when a browser runs its beacon and isn't marked as a bot; a visit is a page view that arrived from another site or from nowhere.</p></header>
+    <p class="gg-note" data-draw="t-note" hidden></p>
+    <div class="gg-tiles" aria-label="Traffic summary">
+      <div class="gg-tile"><span class="gg-label">Visits, real people</span><span class="gg-big" data-draw="t-visits">—</span><span class="gg-sub" data-draw="t-visits-7">—</span></div>
+      <div class="gg-tile"><span class="gg-label">Page views, real people</span><span class="gg-big" data-draw="t-views">—</span><span class="gg-sub" data-draw="t-views-sub">—</span></div>
+      <div class="gg-tile"><span class="gg-label">Requests, all traffic</span><span class="gg-big" data-draw="t-requests">—</span><span class="gg-sub" data-draw="t-cached">—</span></div>
+      <div class="gg-tile"><span class="gg-label">Data served</span><span class="gg-big" data-draw="t-bytes">—</span><span class="gg-sub" data-draw="t-pv">—</span></div>
+      <div class="gg-tile"><span class="gg-label">Unique visitor IPs</span><span class="gg-big" data-draw="t-uniques">—</span><span class="gg-sub">busiest day; people, bots and the app</span></div>
+    </div>
+    <div class="gg-pair">
+      <div>
+        <h3>Real people per day</h3>
+        <div class="gg-legend"><span><i class="gg-line" style="background: var(--series-1)"></i>Visits</span><span><i class="gg-line" style="background: var(--series-2)"></i>Page views</span></div>
+        <div class="gg-chart gg-small" data-draw="t-people"></div>
+      </div>
+      <div>
+        <h3>All traffic per day (requests)</h3>
+        <div class="gg-legend"><span><i class="gg-line" style="background: var(--series-1)"></i>Requests</span></div>
+        <div class="gg-chart gg-small" data-draw="t-all"></div>
+      </div>
+    </div>
+    <details class="gg-days">
+      <summary>Day by day</summary>
+      <div class="gg-scroll">
+        <table aria-label="Traffic day by day">
+          <thead><tr><th>Day</th><th class="gg-num">Visits</th><th class="gg-num">Page views (people)</th><th class="gg-num">Requests</th><th class="gg-num">Cached</th><th class="gg-num">Data</th><th class="gg-num">Page views (all)</th><th class="gg-num">Unique IPs</th><th class="gg-num">Threats</th></tr></thead>
+          <tbody data-draw="t-day-rows"></tbody>
+        </table>
+      </div>
+    </details>
+    <div class="gg-tops" data-draw="t-tops"></div>
   </section>
 
   <section class="gg-sec" id="workflows">
@@ -171,6 +217,7 @@ body { margin: 0; background: var(--color-bg); color: var(--color-fg); font: 14p
 
   <details class="gg-foot" id="about">
     <summary>How this report is made</summary>
+    <p>The traffic comes from tools/traffic.js, which reads Cloudflare's GraphQL Analytics API: the zone's daily request counts for all traffic, and Web Analytics page loads not marked as bots for real people. Cloudflare's own figures are rounded or sampled on large days, so they can differ slightly from its dashboard.</p>
     <p>tools/report.js in the ggdata repository reads every GitHub Actions run of the last 7 days, its jobs and its log. Success and failure are GitHub's. Social posts come from the posting lines in the Social queue, Social resend and Social weekly logs. Files uploaded come from the upload step; newer runs also list the folders and the new files. Expected runs are worked out from each workflow's cron schedule since the workflow was added.</p>
   </details>
 </div>
@@ -388,6 +435,108 @@ dash.draw('queue-rows', (tb) => {
   }));
 });
 
+// site traffic (tools/traffic.js)
+window.tr = (() => {
+  const st = () => { const s = dash.data('traffic-status'); return s.status === 'ok' && s.data[0] ? s.data[0] : null; };
+  const days = () => { const d = dash.data('traffic'); return d.status === 'ok' ? d.data : []; };
+  const sum = (rows, f) => rows.some((r) => r[f] != null) ? rows.reduce((s, r) => s + (Number(r[f]) || 0), 0) : null;
+  const bytes = (v) => v == null ? '—' : d3.format('.3~s')(v).replace(/G$/, ' G').replace(/M$/, ' M').replace(/k$/, ' k').replace(/T$/, ' T') + 'B';
+  const big = (v) => v == null ? '—' : v >= 1e5 ? d3.format('.3~s')(v).replace('G', 'B') : gg.num(v);
+  const day = d3.timeFormat('%a %d %b');
+  const parse = (s) => new Date(s + 'T00:00:00Z');
+  return { st, days, sum, bytes, big, day, parse };
+})();
+dash.draw('t-days', (e) => { const s = tr.st(); if (s) e.textContent = s.days; });
+dash.draw('t-note', (e) => {
+  const s = tr.st(), d = dash.data('traffic-status');
+  const msg = d.status === 'error' ? 'The traffic data did not load (it is added by the next report run).'
+    : s ? [s.zoneError && 'All traffic: ' + s.zoneError, s.peopleError && 'Real people: ' + s.peopleError].filter(Boolean).join(' ') : '';
+  e.textContent = msg; e.hidden = !msg;
+});
+const tk = (name, fn) => dash.draw(name, (e) => { const rows = tr.days(); e.textContent = rows.length ? fn(rows) : '—'; });
+tk('t-visits', (r) => tr.big(tr.sum(r, 'visits')));
+tk('t-visits-7', (r) => { const v = tr.sum(r.slice(-7), 'visits'); return v == null ? 'no Web Analytics data' : gg.num(v) + ' in the last 7 days'; });
+tk('t-views', (r) => tr.big(tr.sum(r, 'views')));
+tk('t-views-sub', (r) => {
+  const v = tr.sum(r, 'views'), vi = tr.sum(r, 'visits'), s = tr.st();
+  if (v == null) return 'no Web Analytics data';
+  return (vi ? d3.format('.1f')(v / vi) + ' per visit' : '') + (s && s.botViews ? ' · ' + gg.num(s.botViews) + ' bot loads left out' : '');
+});
+tk('t-requests', (r) => tr.big(tr.sum(r, 'requests')));
+tk('t-cached', (r) => { const a = tr.sum(r, 'requests'), c = tr.sum(r, 'cachedRequests'); return a ? d3.format('.0%')(c / a) + ' served from cache' : 'no zone data'; });
+tk('t-bytes', (r) => tr.bytes(tr.sum(r, 'bytes')));
+tk('t-pv', (r) => { const v = tr.sum(r, 'pageViews'); return v == null ? 'no zone data' : gg.num(v) + ' HTML page views, bots included'; });
+tk('t-uniques', (r) => { const m = d3.max(r, (d) => d.uniques); return m == null ? '—' : gg.num(m); });
+
+// a daily line chart; one y-axis, so people and all traffic are separate charts
+const tLines = (box, series, label) => {
+  const rows = tr.days(), d = dash.data('traffic');
+  if (d.status === 'error') { box.replaceChildren(gg.el('p', 'gg-empty', 'The traffic data did not load.')); return; }
+  if (!rows.length || !series.some((s) => rows.some((r) => r[s.f] != null))) { box.replaceChildren(gg.el('p', 'gg-empty', d.status === 'ok' ? 'No data from Cloudflare for this yet.' : '')); return; }
+  const width = box.clientWidth || 400, height = 220, m = { t: 10, r: 22, b: 24, l: 44 };
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => tr.parse(r.date))).range([m.l, width - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => d3.max(series, (s) => Number(r[s.f]) || 0)) || 1]).nice().range([height - m.b, m.t]);
+  const svg = d3.create('svg').attr('width', '100%').attr('height', height).attr('role', 'img').attr('aria-label', label);
+  box.replaceChildren(svg.node());
+  svg.append('g').selectAll('line').data(y.ticks(4)).join('line').attr('x1', m.l).attr('x2', width - m.r).attr('y1', y).attr('y2', y).style('stroke', 'var(--cds-chart-grid)');
+  const ay = svg.append('g').attr('transform', 'translate(' + (m.l - 6) + ',0)').call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('~s')).tickSize(0));
+  ay.select('.domain').remove();
+  const ax = svg.append('g').attr('transform', 'translate(0,' + (height - m.b + 6) + ')').call(d3.axisBottom(x).ticks(width < 480 ? 4 : 7).tickFormat(d3.utcFormat('%d %b')).tickSize(0));
+  ax.select('.domain').remove();
+  series.forEach((s) => {
+    svg.append('path').datum(rows.filter((r) => r[s.f] != null)).attr('fill', 'none').style('stroke', s.c).attr('stroke-width', 2).attr('stroke-linejoin', 'round')
+      .attr('d', d3.line().x((r) => x(tr.parse(r.date))).y((r) => y(Number(r[s.f]))));
+  });
+  // crosshair and tooltip
+  const cross = svg.append('line').attr('y1', m.t).attr('y2', height - m.b).style('stroke', 'var(--cds-chart-muted)').style('display', 'none');
+  const dots = series.map((s) => svg.append('circle').attr('r', 4).style('fill', s.c).style('stroke', 'var(--color-panel)').style('stroke-width', 2).style('display', 'none'));
+  const tip = gg.el('div', 'gg-tip'); tip.hidden = true; box.append(tip);
+  svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', width - m.l - m.r).attr('height', height).style('fill', 'transparent')
+    .on('pointermove', (ev) => {
+      const [px] = d3.pointer(ev), t = x.invert(px);
+      const r = rows[d3.minIndex(rows, (q) => Math.abs(tr.parse(q.date) - t))];
+      const cx = x(tr.parse(r.date));
+      cross.attr('x1', cx).attr('x2', cx).style('display', null);
+      series.forEach((s, i) => r[s.f] == null ? dots[i].style('display', 'none') : dots[i].attr('cx', cx).attr('cy', y(Number(r[s.f]))).style('display', null));
+      tip.replaceChildren(gg.el('b', null, tr.day(tr.parse(r.date))), ...series.map((s) => gg.el('div', null, s.n + ': ' + gg.num(r[s.f]))));
+      tip.hidden = false;
+      tip.style.left = Math.max(0, Math.min(cx + 12, box.clientWidth - tip.offsetWidth)) + 'px';
+      tip.style.top = m.t + 'px';
+    })
+    .on('pointerleave', () => { tip.hidden = true; cross.style('display', 'none'); dots.forEach((d) => d.style('display', 'none')); });
+};
+dash.draw('t-people', (box) => tLines(box, [{ f: 'visits', n: 'Visits', c: 'var(--series-1)' }, { f: 'views', n: 'Page views', c: 'var(--series-2)' }], 'Visits and page views by real people per day'));
+dash.draw('t-all', (box) => tLines(box, [{ f: 'requests', n: 'Requests', c: 'var(--series-1)' }], 'Requests per day, all traffic'));
+dash.draw('t-day-rows', (tb) => {
+  const rows = tr.days().slice().reverse();
+  tb.replaceChildren(...rows.map((r) => {
+    const tr2 = gg.el('tr');
+    tr2.append(gg.el('td', null, tr.day(tr.parse(r.date))), ...['visits', 'views', 'requests', 'cachedRequests'].map((f) => gg.el('td', 'gg-num', gg.num(r[f]))),
+      gg.el('td', 'gg-num', tr.bytes(r.bytes)), ...['pageViews', 'uniques', 'threats'].map((f) => gg.el('td', 'gg-num', gg.num(r[f]))));
+    return tr2;
+  }));
+});
+dash.draw('t-tops', (box) => {
+  const t = dash.data('traffic-top');
+  const rows = t.status === 'ok' ? t.data : [];
+  if (!rows.length) { box.replaceChildren(); return; }
+  const kinds = [['page', 'Top pages'], ['referrer', 'Where people came from'], ['country', 'Countries'], ['device', 'Devices']];
+  box.replaceChildren(...kinds.filter(([k]) => rows.some((r) => r.kind === k)).map(([k, title]) => {
+    const div = gg.el('div'); div.append(gg.el('h3', null, title + ', real people'));
+    const tbl = gg.el('table'); tbl.setAttribute('aria-label', title);
+    const head = gg.el('tr'); head.append(gg.el('th', null, k === 'page' ? 'Page' : k === 'referrer' ? 'Site' : k === 'country' ? 'Country' : 'Device'), gg.el('th', 'gg-num', 'Views'), gg.el('th', 'gg-num', 'Visits'));
+    const th = gg.el('thead'); th.append(head);
+    const tb = gg.el('tbody');
+    rows.filter((r) => r.kind === k).slice(0, 12).forEach((r) => {
+      const row = gg.el('tr'); row.dataset.key = r.key;
+      const name = gg.el('td'); name.append(k === 'page' ? gg.link('https://gamedealtrack.com' + r.name, r.name) : gg.el('span', null, r.name));
+      row.append(name, gg.el('td', 'gg-num', gg.num(r.views)), gg.el('td', 'gg-num', gg.num(r.visits)));
+      tb.append(row);
+    });
+    tbl.append(th, tb); div.append(tbl); return div;
+  }));
+});
+
 // the run log
 dash.draw('feed-filter', (sel) => {
   const w = dash.data('workflows');
@@ -443,11 +592,11 @@ document.querySelectorAll('#gg-quiet').forEach((c) => c.addEventListener('change
 document.querySelectorAll('#gg-more').forEach((b) => b.addEventListener('click', () => { gg.state.limit += 25; dash.draw('feed'); }));
 </script>
 <script>
-dash.load(['workflows', 'runs', 'steps', 'posts', 'queue']);
+dash.load(['workflows', 'runs', 'steps', 'posts', 'queue', 'traffic', 'traffic-top', 'traffic-status']);
 let ggResize; let ggWidth = document.body.clientWidth;
 window.addEventListener('resize', () => {
   clearTimeout(ggResize);
-  ggResize = setTimeout(() => { if (document.body.clientWidth !== ggWidth) { ggWidth = document.body.clientWidth; dash.draw('timeline'); } }, 150);
+  ggResize = setTimeout(() => { if (document.body.clientWidth !== ggWidth) { ggWidth = document.body.clientWidth; dash.draw('timeline'); dash.draw('t-people'); dash.draw('t-all'); } }, 150);
 });
 </script>
 </div>
