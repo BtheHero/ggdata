@@ -108,7 +108,6 @@ const pic = (p, w, shape) => {
   return p.hero ? wide(p.hero, w) : jpeg(p.image, w);
 };
 const withUtm = (u, src) => u + (u.includes("?") ? "&" : "?") + "utm_source=" + src + "&utm_medium=social";
-const endsLine = e => e ? "⏰ Sale ends " + new Date(e).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" }) : "";
 // the game's Metascore, number of store ratings and release date, from its game page (data/<plat>_games_<n>.json,
 // gs/gamepages.gs: mc, ra = [stars, count], r), else the Metascore from <plat>_scores.json. A page that only points to another (a) is followed.
 const pageCache = {};
@@ -142,12 +141,13 @@ function reviewsOf(plat, id) {
 const gameKey = t => String(t).toLowerCase().replace(/[™®©]/g, "").replace(/\b(standard|deluxe|ultimate|premium|gold|complete|definitive|digital|special|game of the year|goty|enhanced|anniversary|cross-gen)\b( edition| bundle)?/g, " ")
   .replace(/\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
+// a deal's text: "Halo: Reach is $9.99 on Xbox (-75%). Deal ends Dec 3." (the link follows it in the post)
+const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (-" + pct + "%)." +
+  (ends && Date.parse(ends) ? " Deal ends " + new Date(ends).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "." : "");
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
-  const head = "🔥 " + g.title + ": " + pct + "% off on " + PLAT[plat].name;
-  const line = [money(p.price, p.currency) + " (was " + money(p.msrp, p.currency) + ")", endsLine(g.saleEnds)].filter(Boolean).join("\n");
-  return { key: g.productId, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head, line,
+  return { key: g.productId, name: g.title, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, g.title, p.price, p.currency, pct, g.saleEnds), line: "",
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, ends: g.saleEnds || "",
     deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "" } };   // for its pictures (jobs/social-card.js deals)
 }
@@ -258,7 +258,7 @@ const NETWORKS = {
   facebook: {
     ready: () => env.FB_PAGE_ID && env.FB_PAGE_TOKEN,
     async post(p) {
-      const message = [p.head, p.line, "", withUtm(p.url, "facebook"), "", p.tags.map(t => "#" + t).join(" ")].join("\n");
+      const message = [p.head, p.line, withUtm(p.url, "facebook"), "", p.tags.map(t => "#" + t).join(" ")].filter((x, i) => x || i === 3).join("\n");
       const body = new URLSearchParams({ access_token: env.FB_PAGE_TOKEN });
       // wide: Facebook's desktop feed puts black bars beside a portrait picture
       if (p.card || p.image) { body.set("url", pic(p, 1600, "wide")); body.set("caption", message); }
@@ -273,7 +273,7 @@ const NETWORKS = {
     async post(p) {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
-      const caption = [p.head, p.line, "", "Link in bio: gamedealtrack.com", "", p.tags.concat(["VideoGames", "Gaming"]).map(t => "#" + t).join(" ")].join("\n");
+      const caption = [[p.head, p.line].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", p.tags.concat(["VideoGames", "Gaming"]).map(t => "#" + t).join(" ")].join("\n\n");
       const c = await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
         body: new URLSearchParams({ image_url: pic(p, 1080, "tall"), caption, access_token: env.FB_PAGE_TOKEN }) }), "Instagram upload");
       for (let i = 0; i < 12; i++) {   // the image is fetched and processed by Instagram first
@@ -295,7 +295,7 @@ const NETWORKS = {
     token: env.PINTEREST_REFRESH_TOKEN ? null : env.PINTEREST_ACCESS_TOKEN || null,
     async post(p) {
       if (!p.card && !p.image) throw new Error("Pinterest needs an image");
-      const link = withUtm(p.url, "pinterest"), description = (p.line + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
+      const link = withUtm(p.url, "pinterest"), description = ([p.head, p.line].filter(Boolean).join("\n") + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
       const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : jpeg(p.image, 1000);
       if (env.BUFFER_API_KEY && env.BUFFER_PINTEREST_CHANNEL_ID) {
         if (!this.board) this.board = await bufferBoard(env.BUFFER_PINTEREST_CHANNEL_ID, env.PINTEREST_BOARD_ID);
@@ -324,7 +324,9 @@ const NETWORKS = {
       if ((log[day] || 0) >= X_DAILY_CAP) return "skipped (" + X_DAILY_CAP + " posts today, X_DAILY_CAP)";
       // links count as 23 characters on X
       const url = withUtm(p.url, "x"), tags = p.tags.slice(0, 2).map(t => "#" + t).join(" ");
-      let text = fit([p.head, p.line, tags], 280 - 24) + "\n" + url;
+      // the text, then the link, then the hashtags when they fit
+      const body = fit([p.head, p.line, ""], 280 - 24);
+      const text = body + "\n" + url + (graphemes(body) + 24 + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
       let id;
       if (env.BUFFER_API_KEY && env.BUFFER_X_CHANNEL_ID) id = await viaBuffer(env.BUFFER_X_CHANNEL_ID, text, p.card || p.image || p.hero ? pic(p, 1600, "wide") : "", p.title);
       else id = await viaX(text);
@@ -435,6 +437,10 @@ function enqueue(name, posts) {
 }
 async function postNow(p, nets) {
   let any = false;
+  if (p.deal && PLAT[p.plat]) {   // a deal queued before the wording changed gets today's wording
+    const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
+    p.head = dealText(p.plat, name, p.deal.price, p.deal.currency, p.deal.pct, p.deal.ends); p.line = "";
+  }
   if (p.pics) for (const k of Object.keys(p.pics)) {   // a deal picture the site can't serve (yet): the plain poster instead
     const r = await fetch(p.pics[k].url).catch(() => null);
     if (r && r.body) r.body.cancel().catch(() => {});
