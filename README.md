@@ -30,6 +30,11 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   result and failed steps, what its log says it did, the files it uploaded, and each social post network by network.
   `report.yml` publishes it every 6 hours to Cloudflare Pages (`report-site/`, project `ggdata-report`), behind a password.
   Secrets: `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit), `CLOUDFLARE_ACCOUNT_ID`, `REPORT_PASSWORD`
+- `tools/traffic.js`: the site's traffic for the report, from Cloudflare (`node tools/traffic.js report/`): all requests, data
+  served and cache share per day from the zone, and visits and page views by real people (Web Analytics, bots left out),
+  with top pages, referrers, countries and devices, over the last 30 days. Secrets: `CLOUDFLARE_ANALYTICS_TOKEN` (Account
+  Analytics → Read; Zone → Analytics → Read and Zone → Zone → Read for gamedealtrack.com), `CLOUDFLARE_ANALYTICS_ACCOUNT_ID`
+  (the account the site is on); optional `CLOUDFLARE_ZONE_ID`. Web Analytics must be on for the site.
 - `.github/workflows/prerender.yml` (Game pages): after each Xbox, PlayStation and Media run, makes every game page in every language
   with the site's own code (gtracker `tools/prerender.mjs`) and uploads them to the bucket's `pages/` folder (`tools/upload-pages.js`),
   where the site serves them from. Secret: `SITE_REPO_TOKEN` (fine-grained token, read access to the gtracker repository's contents)
