@@ -16,7 +16,9 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `jobs/ps-editions.js`: PlayStation regional prices, edition by edition. Every game page and deal gets the price of the
   same edition in each region's store (a PS4 game never gets its PS5 remaster's price), or is listed as not sold there
   (`na`); never the US price converted. Each region's editions are kept in `psed/<code>.json`, looked up a part at a time
-  by the daily run and by `node run.js psregions` (`ps-regions.yml`, twice a day)
+  by the daily run and by `node run.js psregions` (`ps-regions.yml`, twice a day). The regions' deal lists are read once a
+  day; `node run.js psends` (`ps-ends.yml`, after the stores' sales end: 08:23, 15:23 and 00:23 UTC) reads again only the
+  regions whose sale has ended since, so their ended sales leave the site then
 - `jobs/ps-posters.js`: PlayStation posters. Games the store has no portrait art for (about a third) get the portrait art
   of their PlayStation product, else the same game's Steam library art (looked up by the PlayStation details job), else
   its Xbox cover, instead of their square art cropped (`ps_posters.json`)

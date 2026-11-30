@@ -7,6 +7,7 @@
 //   alladdons  every Xbox add-on (part of the games each day)
 //   ps, psmorning, psfill, pspages  PlayStation: full export with regions, morning run, publishers/ratings, game pages
 //   psregions  PlayStation: every region's editions, a part at a time, then their prices (jobs/ps-editions.js)
+//   psends     PlayStation: the regions whose sale ended since their deals were read, read again
 //   psregion <region> [lookups]  one region's editions and prices, for testing
 // The files it reads and writes are in data/ (the workflow downloads them from the bucket first and uploads them after).
 const rt = require("./runtime/appsscript");
@@ -57,6 +58,9 @@ function buildCompare() {
 // Kept in data/xbox_gaps_<code>.json {p: {id: [price, msrp, checked ms] or [null, null, checked ms] when not sold there}};
 // merged into the region's file (prices, and na: ids not sold there).
 const GAP_MAX = 2400, GAP_SALE_HOURS = 10, GAP_RECHECK_DAYS = 6;
+// Raised when dcPrice changes: the looked-up prices it may have got wrong are checked again first. (2: subscriber-only
+// offers used to count, which made ~470 member discounts a region into sales and ~60 paid add-ons free)
+const GAP_V = 2;
 const MARKET = { UK: "GB", EU: "IE" };
 function dcPrice(p) {
   const now = Date.now();
@@ -65,7 +69,8 @@ function dcPrice(p) {
     const sp = (sa.Sku && sa.Sku.Properties) || {};
     if (sp.IsTrial) return;
     (sa.Availabilities || []).forEach(a => {
-      if (!(a.Actions || []).includes("Purchase")) return;
+      // (RemediationRequired: offers only subscribers get, EA Play's 10% off and Game Pass's $0 among them)
+      if (!(a.Actions || []).includes("Purchase") || a.RemediationRequired) return;
       const c = a.Conditions || {}, st = Date.parse(c.StartDate), en = Date.parse(c.EndDate);
       if (st > now || en <= now) return;
       const pr = a.OrderManagementData && a.OrderManagementData.Price;
@@ -87,12 +92,14 @@ function fillRegionGaps(code) {
   ((read("xbox_addons.json") || {}).games || []).forEach(g => g.productId && sale.push(String(g.productId).toUpperCase()));
   ((read("xbox_catalog.json") || {}).games || []).forEach(r => r[0] && rest.push(String(r[0]).toUpperCase()));
   Object.keys((read("xbox_addons_all.json") || {}).a || {}).forEach(id => rest.push(id.toUpperCase()));
-  const gf = "xbox_gaps_" + code + ".json", gaps = (read(gf) || {}).p || {}, now = Date.now();
+  const gf = "xbox_gaps_" + code + ".json", gfile = read(gf) || {}, gaps = gfile.p || {}, now = Date.now();
+  // (a looked-up price an older dcPrice made: its sale or $0 is checked again before anything else; checked time 0)
+  if (gfile.v !== GAP_V) Object.keys(gaps).forEach(id => { const g = gaps[id]; if (g[0] !== null && (g[0] < g[1] || g[0] === 0)) g[2] = 0; });
   const saleSet = new Set(sale);
   const due = id => { const g = gaps[id]; return !g ? 0 : saleSet.has(id) ? (now - g[2] > GAP_SALE_HOURS * 36e5 ? 1 : 9) : now - g[2] > GAP_RECHECK_DAYS * 864e5 ? 2 : 9; };
   const want = Array.from(new Set(sale.concat(rest))).filter(id => !have[id]);
   // the US sales and add-ons on sale whose check is old, then games never checked, then the oldest checks
-  const order = want.map(id => [id, saleSet.has(id) && (!gaps[id] || due(id) === 1) ? 0 : !gaps[id] ? 1 : due(id)]).filter(x => x[1] < 9)
+  const order = want.map(id => [id, (gaps[id] && gaps[id][2] === 0) || (saleSet.has(id) && (!gaps[id] || due(id) === 1)) ? 0 : !gaps[id] ? 1 : due(id)]).filter(x => x[1] < 9)
     .sort((a, b) => a[1] - b[1] || ((gaps[a[0]] || [0, 0, 0])[2] - (gaps[b[0]] || [0, 0, 0])[2])).slice(0, GAP_MAX).map(x => x[0]);
   const market = MARKET[code] || code;
   let found = 0, none = 0;
@@ -126,7 +133,7 @@ function fillRegionGaps(code) {
   Object.keys(gaps).forEach(id => {
     const g = gaps[id];
     if (have[id]) { delete gaps[id]; return; }   // the region's own list has it now
-    if (now - g[2] > 30 * 864e5) { delete gaps[id]; return; }
+    if (g[2] && now - g[2] > 30 * 864e5) { delete gaps[id]; return; }
     if (g[0] === null) { na.push(id); delete rf.prices[id]; }
     else if (g[3] && g[3] <= now) { rf.prices[id] = [g[1], g[1], 1e6, 0]; gap.push(id); }   // its sale has ended since
     else { rf.prices[id] = [g[0], g[1], 1e6, g[1] > g[0] ? Math.round((1 - g[0] / g[1]) * 100) : 0]; gap.push(id); if (g[3]) rf.ends[id] = g[3]; }
@@ -138,7 +145,7 @@ function fillRegionGaps(code) {
   const addon = new Set(Object.keys((read("xbox_addons_all.json") || {}).a || {}).map(id => id.toUpperCase()));
   ((read("xbox_addons.json") || {}).games || []).forEach(g => g.productId && addon.add(String(g.productId).toUpperCase()));
   rf.dealsCount = Object.keys(rf.prices).filter(id => { const p = rf.prices[id]; return (p[1] > p[0] || p[3] > 0) && !addon.has(id.toUpperCase()); }).length;
-  fs.writeFileSync(path.join(dir, gf), JSON.stringify({ updatedAt: new Date().toISOString(), p: gaps }));
+  fs.writeFileSync(path.join(dir, gf), JSON.stringify({ updatedAt: new Date().toISOString(), v: GAP_V, p: gaps }));
   fs.writeFileSync(path.join(dir, file), JSON.stringify(rf));
   console.log(code + " prices the crawl missed: looked up " + order.length + " of " + want.length + " (" + found + " sold there, " + none + " not); " + na.length + " known not sold there");
 }
@@ -255,6 +262,29 @@ const jobs = {
       console.log("== " + code + (left ? ", " + left + " games still to look up" : "") + " (" + secs() + ")");
     });
     try { buildPsCompare(); } catch (e) { console.log("Compare failed: " + e.message); }
+  },
+  // the regions whose sale ended since their deals list was read (a sale's end is known for about half their deals; the
+  // others would show the sale price until the next daily read, up to a day later in Asia): their lists again, only
+  // those. Scheduled just after the stores' sales end (ps-ends.yml): 07:59 UTC in the Americas, 14:59 in East Asia,
+  // 23:59 elsewhere
+  psends() {
+    const dir = rt.DATA_DIR, now = Date.now(), due = [];
+    Object.keys(__XBOX.PS_REGIONS).forEach(code => {
+      let f = null;
+      try { f = JSON.parse(fs.readFileSync(path.join(dir, "ps_prices_" + code + ".json"), "utf8")); } catch (e) {}
+      const read = f && Date.parse(f.updatedAt);
+      if (read && Object.keys(f.ends || {}).some(k => f.ends[k] > read && f.ends[k] <= now)) due.push(code);
+    });
+    console.log("PlayStation regions with a sale ended since their last read: " + (due.join(", ") || "none"));
+    let any = false;
+    due.forEach(code => {
+      let ok = false;
+      try { ok = exportPsRegion_(code, Date.now()); } catch (e) { console.log(code + " failed: " + e.message); }
+      psRegionEditions(code, 300, Date.now() + 3 * 60000, ok);
+      if (ok) any = true;
+      console.log("== " + code + (ok ? " done" : " NOT updated") + " (" + secs() + ")");
+    });
+    if (any) try { buildPsCompare(); } catch (e) { console.log("Compare failed: " + e.message); }
   },
   psregion() {
     const code = process.argv[3] || "UK", max = Number(process.argv[4]) || 1e9;

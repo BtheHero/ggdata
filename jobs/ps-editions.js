@@ -142,10 +142,10 @@ function productOf_(res, conceptOnly) {
   if (!p) return /not available|data_not_found/i.test(JSON.stringify(j.errors || "")) ? null : undefined;
   if (conceptOnly) return { concept: p.concept && p.concept.id ? String(p.concept.id) : "" };
   const ctas = (p.webctas || []).filter(c => c.price && (c.price.basePrice || c.price.discountedPrice));
-  const member = c => /UPSELL|PS_PLUS/.test(c.type || "") || (c.price.serviceBranding || []).indexOf("PS_PLUS") >= 0 || c.price.isTiedToSubscription || c.price.isExclusive;
-  const pr = (ctas.filter(c => !member(c))[0] || ctas[0] || {}).price;
+  // (the button that buys it, gs/ps.gs psBuyCtas_: not a free trial's; only a members' one: its regular price)
+  const buy = psBuyCtas_(ctas)[0], pr = (buy || ctas.find(psMemberCta_) || {}).price;
   if (!pr) return null;   // shown, but not sold
-  let base = psPrice_(pr.basePrice), price = member({ price: pr }) ? base : psPrice_(pr.discountedPrice);
+  let base = psPrice_(pr.basePrice), price = buy ? psPrice_(pr.discountedPrice) : base;
   if (price === null) price = base;
   if (base === null) base = price;
   return price === null ? null : { price, base, end: price < base ? Number(pr.endTime) || 0 : 0 };

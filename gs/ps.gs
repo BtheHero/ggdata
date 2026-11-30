@@ -339,13 +339,25 @@ function psSubs_(tiers) {
 
 // The regular price offer of a game, from productRetrieveForCtasWithPrice. The PS Plus member price is a
 // separate button (type UPSELL_PS_PLUS_DISCOUNT, branding PS_PLUS) that isn't always flagged as members-only.
-const PS_OFFER_VERSION = 2;   // saved offers from older versions are looked up again
+const PS_OFFER_VERSION = 3;   // saved offers from older versions are looked up again (3: a free trial's button isn't the price)
+// A product's buttons that buy it, paid ones first: not the members' ones (PS Plus, EA Play: UPSELL_…) nor a free trial
+// or demo (DOWNLOAD_TRIAL, $0), which the store can list before the price (Croc's World 5 showed as free)
+function psMemberCta_(c) {
+  return /UPSELL|PS_PLUS/.test(c.type || "") || (c.price.serviceBranding || []).indexOf("PS_PLUS") >= 0 || c.price.isTiedToSubscription || c.price.isExclusive;
+}
+function psBuyCtas_(ctas) {
+  const buy = ctas.filter(c => !psMemberCta_(c) && !/TRIAL|DEMO/.test(c.type || ""));
+  const paid = c => Number(c.price.basePriceValue) > 0 || (psPrice_(c.price.basePrice) || 0) > 0;
+  return buy.filter(paid).concat(buy.filter(c => !paid(c)));
+}
 function psOffer_(prod) {
   const ctas = ((prod && prod.webctas) || []).filter(c => c.price && c.price.basePriceValue !== undefined);
-  const member = c => /UPSELL|PS_PLUS/.test(c.type || "") || (c.price.serviceBranding || []).indexOf("PS_PLUS") >= 0 ||
-                      c.price.isTiedToSubscription || c.price.isExclusive;
-  const regular = ctas.filter(c => !member(c)).map(c => c.price);
-  const p = regular.find(x => x.discountedValue < x.basePriceValue) || regular[0] || (ctas[0] && ctas[0].price);
+  const regular = psBuyCtas_(ctas).map(c => c.price);
+  const p = regular.find(x => x.discountedValue < x.basePriceValue) || regular[0];
+  // only a members' button ("Included" with PS Plus, $0 to members): its regular price, as psOfferText_ and the
+  // regions' lists (Cities: Skylines showed as $0, regular $39.99)
+  const m = !p && (ctas.find(psMemberCta_) || {}).price;
+  if (m) return { end: 0, price: m.basePriceValue / 100, base: m.basePriceValue / 100, campaign: "" };
   if (!p) return null;
   return { end: Number(p.endTime) || 0, price: p.discountedValue / 100, base: p.basePriceValue / 100, campaign: p.campaignId || "" };
 }
@@ -353,12 +365,10 @@ function psOffer_(prod) {
 // in cents don't hold for currencies without cents
 function psOfferText_(prod) {
   const ctas = ((prod && prod.webctas) || []).filter(c => c.price && (c.price.basePrice || c.price.discountedPrice));
-  const member = c => /UPSELL|PS_PLUS/.test(c.type || "") || (c.price.serviceBranding || []).indexOf("PS_PLUS") >= 0 ||
-                      c.price.isTiedToSubscription || c.price.isExclusive;
-  const regular = ctas.filter(c => !member(c)).map(c => c.price);
-  const p = regular[0] || (ctas[0] && ctas[0].price);
+  const buy = psBuyCtas_(ctas)[0], p = (buy || ctas.find(psMemberCta_) || {}).price;
   if (!p) return null;
-  const price = psPrice_(p.discountedPrice), base = psPrice_(p.basePrice);
+  // (only a members' button: its regular price)
+  const price = buy ? psPrice_(p.discountedPrice) : null, base = psPrice_(p.basePrice);
   return price === null && base === null ? null : { price: price === null ? base : price, base: base === null ? price : base };
 }
 
@@ -532,8 +542,8 @@ function psConceptPrice_(c, cache) {
     return { price: first[0], base: first[1], title: psName_(String(first[3]).replace(/\s+[-–]\s+(standard edition|cross-gen bundle)$/i, "")), pid: ids[0] };
   }
   if (ids.length > 1) {
-    let std = null, stdId = null;
     const free = !!(c.price && c.price.isFree);   // $0 editions only count for free games
+    let std = null, stdId = null;
     // upgrades and add-ons sold on the game's page ("Digital Deluxe Upgrade", $10) aren't an edition of the game
     const notEdition = e => /\b(upgrade|add-?ons?|season pass|expansion|dlc|soundtrack|currency|points|coins)\b/i.test(String(e[3] || ""));
     // another game sold on the same page (Red Dead Redemption 2's page also sells Red Dead Online, $19.99): only the
@@ -544,6 +554,17 @@ function psConceptPrice_(c, cache) {
     const elsewhere = id => !!(ep[id] && psElsewhere_(c, ep[id][3]));
     const mine0 = ck.length >= 3 && ids.some(named) ? ids.filter(named) : ids, mine1 = mine0.filter(id => !elsewhere(id));
     const mine = mine1.length ? mine1 : mine0;
+    // one paid product named just like the page is the game, and the page's price is its price: the cheapest product
+    // can be something sold with it that the name rules below can't tell apart (ELDEN RING's page: "Shadow of the
+    // Erdtree Premium Bundle", $49.99; GRIP's: "Garage Bundle Pack 3", $4.99). Free games keep the rules below.
+    const pk = norm_(psName_(c && c.name));
+    const plain = free || pk.length < 3 ? [] : mine.filter(id => { const e = ep[id];
+      return e && e[0] !== null && e[1] > 0 && e[3] && !PS_DEMO.test(e[3]) && norm_(psName_(e[3])) === pk; });
+    if (plain.length === 1) {
+      const e = ep[plain[0]];
+      if (c && c.id && (e[1] !== base || e[0] !== price)) PS_EPICK[String(c.id)] = 1;
+      return { price: e[0], base: e[1], pid: plain[0] };
+    }
     mine.forEach(id => {
       const e = ep[id];
       if (e && e[0] !== null && e[1] !== null && (e[1] > 0 || free) && !notEdition(e) && (!std || e[1] < std[1] || (e[1] === std[1] && e[0] < std[0]))) { std = e; stdId = id; }
