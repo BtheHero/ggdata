@@ -121,9 +121,9 @@ const SITE = "https://gamedealtrack.com";
 // the platforms' logos, as the site shows them (its img/ph-*.png); a picture without it if it doesn't load
 const LOGO = { xbox: SITE + "/img/ph-xbox.png?v=2", ps: SITE + "/img/ph-ps.png" };
 // each network's picture, in its feed's best shape, and the art it's drawn from first (the other one framed, else)
-//   tall    1080×1350 (4:5)    Instagram and Facebook
+//   tall    1080×1350 (4:5)    Instagram
 //   poster  1000×1500 (2:3)    Pinterest
-//   wide    1600×900  (16:9)   X
+//   wide    1600×900  (16:9)   X and Facebook
 //   link    1200×630  (1.91:1) Bluesky (its link card)
 const SHAPES = [["tall", 1080, 1350, "poster"], ["poster", 1000, 1500, "poster"], ["wide", 1600, 900, "hero"], ["link", 1200, 630, "hero"]];
 async function dealCards(name) {   // name: xbox, ps, or resend (its items say their store)
