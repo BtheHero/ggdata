@@ -891,6 +891,17 @@ function buildHome_(catalog, dated, gamePass, sales) {
   const isGame = id => (info[id] || {}).type === "Game";
   const time = id => Date.parse((info[id] || {}).released) || 0;
 
+  // Coming soon and recently released: each game once, as its standard edition, on that edition's own date. Xbox lists every
+  // edition as its own product, and a deluxe one often comes out a few days early (early access): the game is listed when
+  // its standard edition comes out (in Coming soon until then), not as the deluxe edition. Upgrades and friend passes
+  // (sold as games) are left out.
+  const relStd = Object.create(null);
+  near.filter(id => isGame(id) && time(id) > now - 7 * 864e5 && time(id) < now + 31 * 864e5 && !NOT_RELEASE_.test((info[id] || {}).title || "")).forEach(id => {
+    const k = releaseKey_(info[id].title);
+    if (k && (!relStd[k] || stdCmp_(info[id].title, (row[id] || [])[4], info[relStd[k]].title, (row[relStd[k]] || [])[4]) < 0)) relStd[k] = id;
+  });
+  const relIds = Object.keys(relStd).map(k => relStd[k]);
+
   // Posters of the most popular games that are on sale, for the home page's deals bar
   // Posters of the most popular games on sale, one per game (different platform versions often share art)
   const seenArt = Object.create(null), seenName = Object.create(null), bar = [];
@@ -940,9 +951,9 @@ function buildHome_(catalog, dated, gamePass, sales) {
     // Trending: the store's own order, paid games only
     popular: catalog.filter(r => r[6] && Number(r[3]) > 0).slice(0, N).map(r => entry(String(r[0]).toUpperCase())).filter(ok),
     // Upcoming: the next month (the home page shows 2 weeks, or the month when that's fewer than 6 games)
-    upcoming: near.filter(id => isGame(id) && time(id) > now && time(id) < now + 31 * 864e5).sort((a, b) => time(a) - time(b)).map(entry).filter(ok),
+    upcoming: relIds.filter(id => time(id) > now).sort((a, b) => time(a) - time(b)).map(entry).filter(ok),
     wished: wished.map(id => Object.assign(entry(id), { wc: wc[id] || wc[id.toLowerCase()] || 0 })).filter(ok).slice(0, N),
-    recent: near.filter(id => isGame(id) && time(id) <= now && time(id) > now - 7 * 864e5).sort((a, b) => time(b) - time(a)).map(entry).filter(ok),
+    recent: relIds.filter(id => time(id) <= now).sort((a, b) => time(b) - time(a)).map(entry).filter(ok),
     bestselling: topPaid.slice(0, N).map(entry).filter(ok),
     played: mostPlayed.map(entry).filter(ok).filter(e => e.price > 0).slice(0, N),   // paid games only
     ending: endingSoon_(sales, now, fromSale, ok, nRatings),
@@ -1170,6 +1181,26 @@ function editionKey_(t) {
   return norm_(cleanTitle_(String(t || "").replace(/[™®©]/g, "").replace(ed, "")
     .replace(/\b(xbox one|xbox series x\|s|xbox series x|windows|for pc|pc|ps4|ps5)\b/gi, "")));
 }
+// One key for every edition of a game in the release rows, a little wider than editionKey_ (the same rule as jobs/lists.js
+// editionKey): a short last part after a separator that names an edition ("FreeStyle Football 2 - Ultimate Edition",
+// "Idle Breaker: Starter Edition", "… - Digital Deluxe Bundle") goes too
+function releaseKey_(t) {
+  let s = String(t || "").replace(/[™®©]/g, "").replace(/\s*[([](pc|windows|xbox[^)\]]*|ps[45][^)\]]*|pre-?order)[)\]]\s*$/i, "").replace(/\s*[-–:]?\s*pre-?order\s*$/i, "");
+  const parts = s.split(/\s*(?:[:–—|]|\s-\s)\s*/);
+  if (parts.length > 1 && /\b(edition|bundle|version)\b/i.test(parts[parts.length - 1]) && parts[parts.length - 1].split(/\s+/).length <= 3) s = parts.slice(0, -1).join(" ");
+  s = s.replace(/\s*((standard|deluxe|ultimate|premium|gold|vault|complete|definitive|digital|collector'?s|anniversary|special|enhanced|legendary|launch|cross-gen|game of the year|goty|platinum|limited|super|plus|starter|supporter|founder'?s|pre-?order|\d+(st|nd|rd|th))\s+)+(edition|bundle|version)\b.*$/i, "");
+  return norm_(s.replace(/\b(xbox one|xbox series x\|s|xbox series x|windows( 10)?|for pc|pc|ps4|ps5)\b/gi, " ").replace(/\s*(game of the year|goty)\b.*$/i, "").replace(/\s*[\(\[].*?[\)\]]/g, ""));
+}
+// Which of two editions is the standard one: the one without an edition in its name, else the one named "Standard", else
+// the cheaper (jobs/lists.js stdCmp, site.js stdFirst: the same rule); among versions of the same edition, the one with no
+// platform in its name ("Cat Mirror", not "Cat Mirror (Windows)" or "(Xbox One)")
+function stdCmp_(ta, ma, tb, mb) {
+  const ed = /\b(edition|bundle|version)\b/i, pre = /pre-?order/i, std = /standard/i, pl = /\((xbox|windows|pc)[^)]*\)|\bwindows\b|\bfor pc\b/i;
+  return ed.test(ta) - ed.test(tb) || pre.test(ta) - pre.test(tb) || std.test(tb) - std.test(ta) || pl.test(ta) - pl.test(tb) ||
+    (Number(ma) || 1e9) - (Number(mb) || 1e9);
+}
+// not a game of its own in the release rows: an upgrade to another edition, a pass that lets a friend play
+const NOT_RELEASE_ = /\bupgrade\b|\bfriend'?s?'?\s+pass\b/i;
 // (NFKD first: "SOULCALIBUR Ⅵ" is written with the single Roman numeral character Ⅵ, which would otherwise be dropped and
 // leave "soulcalibur", the first game of the series)
 function norm_(s) { return String(s || "").replace(/[™®©℠]/g, "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, ""); }
