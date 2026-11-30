@@ -8,8 +8,9 @@
 //     publishers  every publisher with its number of games (editions and add-ons of a game count once), most popular
 //                 first: the store ratings of all its games together
 //     acclaimed   upcoming games from acclaimed studios (Xbox: developers) / publishers (PlayStation): {by, studios, games}
-//     psplus      PlayStation only: {added, coming}: games new in the PS Plus catalog (first seen in it within
-//                 PSPLUS_NEW_DAYS), and games the PlayStation Blog announced for PS Plus that aren't in it yet
+//     psplus      PlayStation only: {added, coming}: games added to PS Plus in the last PSPLUS_NEW_DAYS (Game Catalog,
+//                 monthly games and Classics, from PlayStation's "What's new" page: psPlus below), and games announced
+//                 for PS Plus (the PlayStation Blog, and the page's later dates) that aren't in it yet
 //   data/<xbox|ps>_best_<year>.json   {year, updatedAt, games}: the year's 50 best games by Metascore (released on this
 //                 store that year, one per game, as its standard edition; the other store's Metascore when this one has none). Updated through the year and in January (late reviews); then it's kept as it is.
 //   data/<xbox|ps>_xref.json   {g: {game: [Metascore, first release]}}: read by the other store's lists (best of the year)
@@ -96,8 +97,10 @@ Object.keys(byGame).forEach(k => {
 // the standard edition of each game (released, when one is): the one without an edition in its name, else the one named
 // "Standard", else the cheapest (the best of the year shows it, with its price, rather than a deluxe one)
 const EDN = /\b(edition|bundle|version)\b/i;
+// (then, among versions of one edition, the one with no platform in its name: "Cat Mirror", not "Cat Mirror (Windows)")
+const PLN = /\((xbox|windows|pc)[^)]*\)|\bwindows\b|\bfor pc\b/i;
 const stdCmp = (a, b) => EDN.test(games[a].t) - EDN.test(games[b].t) || /pre-?order/i.test(games[a].t) - /pre-?order/i.test(games[b].t) ||
-  /standard/i.test(games[b].t) - /standard/i.test(games[a].t) || (games[a].m || 1e9) - (games[b].m || 1e9);
+  /standard/i.test(games[b].t) - /standard/i.test(games[a].t) || PLN.test(games[a].t) - PLN.test(games[b].t) || (games[a].m || 1e9) - (games[b].m || 1e9);
 const standard = Object.create(null);   // game key -> its standard edition
 Object.keys(byGame).forEach(k => {
   const out = byGame[k].filter(id => relOf(games[id]) && relOf(games[id]) <= NOW);
@@ -110,15 +113,19 @@ const byTitle = Object.create(null);
 mains.forEach(id => { const k = editionKey(games[id].t); if (k && (!byTitle[k] || rc(id) > rc(byTitle[k]))) byTitle[k] = id; });
 
 // ---------- recent and upcoming releases ----------
-const recent = one(ids.filter(id => isGame(games[id]) && relOf(games[id]) <= NOW && relOf(games[id]) > NOW - RECENT_DAYS * DAY)
-  .sort((a, b) => relOf(games[b]) - relOf(games[a]) || rc(b) - rc(a))).map(id => clean(entry(id, games[id])));
-// The schedule lists each game once, as its standard edition (not a deluxe or ultimate one that happens to come first)
-const comingBy = Object.create(null);
+// Each game once, as its standard edition, on that edition's own date. A deluxe edition out a few days early (early
+// access) doesn't make the game a recent release: it stays in the schedule until its standard edition comes out.
+// (upgrades and friend passes, sold as games, are left out)
+const NOT_RELEASE = /\bupgrade\b|\bfriend'?s?'?\s+pass\b/i;
+const comingBy = Object.create(null), recentBy = Object.create(null);
 ids.forEach(id => {
-  const g = games[id], k = gid(id);
-  if (!k || !isGame(g) || !(relOf(g) > NOW && relOf(g) < NOW + 3 * 365 * DAY)) return;
-  (comingBy[k] = comingBy[k] || []).push(id);
+  const g = games[id], k = gid(id), t = relOf(g);
+  if (!k || !isGame(g) || NOT_RELEASE.test(g.t || "")) return;
+  if (t > NOW && t < NOW + 3 * 365 * DAY) (comingBy[k] = comingBy[k] || []).push(id);
+  else if (t && t <= NOW && t > NOW - RECENT_DAYS * DAY) (recentBy[k] = recentBy[k] || []).push(id);
 });
+const recent = Object.keys(recentBy).map(k => recentBy[k].concat(comingBy[k] || []).sort(stdCmp)[0]).filter(id => relOf(games[id]) <= NOW)
+  .sort((a, b) => relOf(games[b]) - relOf(games[a]) || rc(b) - rc(a)).map(id => clean(entry(id, games[id])));
 const upcoming = Object.keys(comingBy).map(k => comingBy[k].slice().sort(stdCmp)[0])
   .sort((a, b) => relOf(games[a]) - relOf(games[b]) || rc(b) - rc(a)).slice(0, UPCOMING_N).map(id => clean(entry(id, games[id])));
 
@@ -283,15 +290,90 @@ function acclaimed() {
 }
 
 // ---------- PS Plus: new in the catalog, and announced ----------
+// What's new comes from PlayStation's own page, https://www.playstation.com/en-us/ps-plus/whats-new/: the month's Game
+// Catalog additions (each with its "Available <date>"), monthly games and Classics Catalog additions. Its games link to
+// their playstation.com page, whose conceptId meta tag is the store's concept (gid "c" + concept); the Classics have
+// names only. Each game found is kept in ps_plus_added.json with the day it was added (its "Available" date, else the
+// day this job first saw it there), for PSPLUS_NEW_DAYS, so last month's additions stay listed after the page moves on.
+// (Comparing the catalog from one run to the next doesn't work: the game files only have the games the store lists
+// that day, mostly the ones on sale, so a sale brought years-old catalog games back as "new".)
 const PSPLUS_TIERS = ["psessential", "psextra", "pspremium"];
+const PS_WEB = "https://www.playstation.com";
+const UA = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" };
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const unent = t => String(t || "").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").replace(/&#39;|&#8217;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+// "November 17" -> the day, this year (or last year's, in January for a December date)
+const dayOf = (md, today) => {
+  const m = /([a-z]+)\s+(\d{1,2})/i.exec(md || ""), mo = m ? MONTHS.indexOf(m[1].toLowerCase()) : -1;
+  if (mo < 0) return null;
+  const y = new Date(today).getUTCFullYear(), t = Date.UTC(y, mo, Number(m[2]));
+  return t - today > 180 * DAY ? Date.UTC(y - 1, mo, Number(m[2])) : t;
+};
+// the page's sections: [{slug, name, date, cat}] (cat: catalog, monthly, classics)
+function whatsNew(html) {
+  const at = re => { const m = re.exec(html); return m ? m.index : -1; };
+  const cut = [["catalog", at(/New to the Game Catalog/)], ["monthly", at(/Your latest monthly games/)], ["trials", at(/New games for you to trial/)],
+    ["classics", at(/Classics Catalog updates/)], ["end", at(/More great features|PlayStation Plus content packs/)]].filter(c => c[1] >= 0).sort((a, b) => a[1] - b[1]);
+  const out = [];
+  cut.slice(0, -1).forEach(([cat, from], i) => {
+    const seg = html.slice(from, cut[i + 1][1]);
+    if (cat === "catalog" || cat === "monthly") {
+      // each game's link, and the "Available <date>" that follows it, before the next game's link
+      const re = /href="\/[a-z]{2}-[a-z]{2}\/games\/([a-z0-9-]+)\/?"/g, links = [];
+      let m;
+      while ((m = re.exec(seg))) links.push([m[1], m.index]);
+      links.forEach(([slug, pos], j) => {
+        if (out.some(x => x.slug === slug)) return;
+        const next = links.slice(j + 1).find(l => l[0] !== slug), part = seg.slice(pos, next ? next[1] : seg.length);
+        const d = /Available\s+(?:on\s+)?([A-Z][a-z]+\s+\d{1,2})/.exec(part.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " "));
+        out.push({ slug, date: d ? d[1] : null, cat });
+      });
+    } else if (cat === "classics") {
+      // names only: the carousel's "Go to slide 1 - Soul Reaver 2" (not its link to the guide)
+      const re = /Go to slide \d+ - ([^"<]+)/g;
+      let m;
+      while ((m = re.exec(seg))) {
+        const name = unent(m[1]).replace(/\s*\|.*$/, "");
+        if (name && !/\b(guide|catalog|view)\b/i.test(name) && !out.some(x => x.name === name)) out.push({ name, cat });
+      }
+    }
+  });
+  return out;
+}
+// a playstation.com game page's concept, kept from one run to the next (it doesn't change)
+async function conceptOf(slug, known) {
+  if (known[slug]) return known[slug];
+  try {
+    const r = await fetch(`${PS_WEB}/en-us/games/${slug}/`, { headers: UA });
+    const m = r.ok && /<meta name="conceptId" content="(\d+)"/.exec(await r.text());
+    if (m) known[slug] = m[1];
+  } catch (e) {}
+  return known[slug] || null;
+}
 async function psPlus() {
-  const seenFile = "ps_plus_seen.json", seen = read(seenFile, null), first = !seen, s = seen || {};
   const now = new Set(ids.filter(id => isGame(games[id]) && (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t))));
-  now.forEach(id => { if (!s[id]) s[id] = first ? 1 : NOW; });   // the first run: everything already there is "not new" (1)
-  Object.keys(s).forEach(id => { if (!now.has(id)) delete s[id]; });   // left the catalog: new again if it comes back
-  write(seenFile, s);
-  const added = one(Object.keys(s).filter(id => s[id] > NOW - PSPLUS_NEW_DAYS * DAY).sort((a, b) => s[b] - s[a] || rc(b) - rc(a)))
-    .map(id => Object.assign(clean(entry(id, games[id])), { added: new Date(s[id]).toISOString().slice(0, 10) }));
+  const kept = read("ps_plus_added.json", null), keep = kept || { games: {}, concepts: {} };
+  const saved = keep.games || {}, concepts = keep.concepts || {}, soon = [];
+  try {
+    const r = await fetch(`${PS_WEB}/en-us/ps-plus/whats-new/`, { headers: UA });
+    const html = r.ok ? await r.text() : "", found = whatsNew(html);
+    // a game without a date: the day it was first seen on the page; on the very first run, the 1st of the page's month
+    const month = dayOf(((/What(?:&#39;|')s new in ([A-Z][a-z]+)/.exec(html) || [])[1] || "") + " 1", NOW), undated = !kept && month <= NOW ? month : NOW;
+    for (const f of found) {
+      let id = null;
+      if (f.slug) { const cn = await conceptOf(f.slug, concepts); id = (cn && main["c" + cn]) || byTitle[editionKey(f.slug.replace(/-/g, " "))] || null; }
+      else id = byTitle[editionKey(f.name)] || null;
+      if (!id) { console.log("PS Plus what's new: no game found for " + (f.slug || f.name)); continue; }
+      const k = gid(id), day = f.date ? dayOf(f.date, NOW) : null, old = saved[k];
+      if (day && day > NOW) { soon.push(Object.assign(clean(entry(id, games[id])), { tier: "Extra & Premium", announced: new Date(day).toISOString().slice(0, 10) })); continue; }   // not in the catalog yet
+      saved[k] = { id, cat: f.cat, d: day || (old && old.d) || undated };
+    }
+    console.log("PS Plus what's new: " + found.length + " games on the page" + (r.ok ? "" : " (HTTP " + r.status + ")"));
+  } catch (e) { console.log("PS Plus what's new couldn't be read: " + e.message); }
+  Object.keys(saved).forEach(k => { if (!(saved[k].d > NOW - PSPLUS_NEW_DAYS * DAY) || !games[saved[k].id]) delete saved[k]; });
+  write("ps_plus_added.json", { updatedAt: new Date().toISOString(), games: saved, concepts });
+  const added = Object.keys(saved).sort((a, b) => saved[b].d - saved[a].d || rc(saved[b].id) - rc(saved[a].id))
+    .map(k => Object.assign(clean(entry(saved[k].id, games[saved[k].id])), { added: new Date(saved[k].d).toISOString().slice(0, 10), cat: saved[k].cat }));
   // the PlayStation Blog's monthly announcements: "PlayStation Plus Monthly Games for December: A, B, C" and
   // "PlayStation Plus Game Catalog for December: A, B, C and more"
   let coming = [];
@@ -309,12 +391,14 @@ async function psPlus() {
       const list = String(it.title.split(/:\s*/).slice(1).join(": ")).replace(/,?\s*(and|&)\s*more\b.*$/i, "");
       list.split(/,\s*|\s+(?:and|&)\s+/).forEach(n => {
         const id = byKey[editionKey(n)];
-        if (id && !now.has(id) && !out.some(x => x.id === id)) out.push(Object.assign(clean(entry(id, games[id])), { tier, announced: new Date(it.date).toISOString().slice(0, 10) }));
+        if (id && !now.has(id) && !saved[gid(id)] && !out.some(x => x.id === id)) out.push(Object.assign(clean(entry(id, games[id])), { tier, announced: new Date(it.date).toISOString().slice(0, 10) }));
       });
     });
     coming = out;
   } catch (e) { console.log("PS Plus announcements couldn't be read: " + e.message); }
-  if (!coming.length) { const old = read(plat + "_lists.json", {}); coming = ((old.psplus || {}).coming || []).filter(g => !now.has(g.id)); }   // keep the last ones found
+  if (!coming.length) { const old = read(plat + "_lists.json", {}); coming = ((old.psplus || {}).coming || []).filter(g => !now.has(g.id) && !saved[games[g.id] ? gid(g.id) : g.id]); }   // keep the last ones found
+  // (and the games the what's new page dates later this month)
+  soon.forEach(g => { if (!coming.some(x => x.id === g.id || games[x.id] && gid(x.id) === gid(g.id))) coming.push(g); });
   return { added, coming };
 }
 
