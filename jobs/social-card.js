@@ -159,7 +159,8 @@ async function dealCards(name) {   // name: xbox, ps, or resend (its items say t
         }
         if (!done) console.log("Deal card " + it.title + " (" + shape + "): no art loaded, the post keeps the plain picture");
       }
-      if (Object.keys(pics).length) { it.pics = Object.assign({}, it.pics, pics);   // a shape that failed to redraw keeps its old picture console.log("Deal card: " + base + " (" + it.title + ")"); }
+      // a shape that failed to redraw keeps its old picture
+      if (Object.keys(pics).length) { it.pics = Object.assign({}, it.pics, pics); console.log("Deal card: " + base + " (" + it.title + ")"); }
     }
     await b.close();
     fs.writeFileSync(path.join(DATA, file), JSON.stringify(Object.assign(q, { items })));
