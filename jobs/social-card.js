@@ -2,7 +2,7 @@
 //
 //   node jobs/social-card.js          both stores, this week's list (data/weekly/<plat>-index.json, newest week)
 //   node jobs/social-card.js deals xbox|ps   the queued deal posts' pictures (data/social/<plat>-queue.json, after
-//                                     jobs/social.js deals): the game's art filling the picture, with the discount, the
+//                                     jobs/social.js deals): the game's art filling the picture, with the
 //                                     store's logo and the site's address, one per network's shape (SHAPES below:
 //                                     <plat>-deal-<date>-<id>-<tall|poster|wide|link>.jpg). Each item gets them as "pics";
 //                                     jobs/social.js uses them, else the plain art.
@@ -81,12 +81,12 @@ h1 i{font-style:normal;background:linear-gradient(90deg,${P.c1},${P.c2});-webkit
 </body></html>`;
 }
 
-// one deal: the game's art filling the picture, with the discount, the store's logo and the site's address on it.
+// one deal: the game's art filling the picture, with the store's logo and the site's address on it (the discount is in the post's text).
 // fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (art of
 // another shape, e.g. a portrait poster on a wide picture, when the game has no art of the right shape)
 const sized = (u, w) => u + (u.includes("?") ? "&" : "?") + "w=" + w;
 function dealHtml(plat, it, w, h, src, fit) {
-  const P = PLAT[plat], d = it.deal, s = Math.min(w, h), r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
+  const P = PLAT[plat], s = Math.min(w, h), r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
   return `<!doctype html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Figtree:wght@700;800&display=block" rel="stylesheet">
 <style>
@@ -101,9 +101,6 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
   border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);
   font:800 ${r(.048)}px/1 Figtree;letter-spacing:.01em;box-shadow:0 8px 26px rgba(0,0,0,.35)}
 .plat img{height:${r(.072)}px;width:auto;display:block}
-.pc{position:absolute;right:${r(.045)}px;top:${r(.045)}px;font:800 ${r(.075)}px/1 Unbounded;letter-spacing:-.03em;color:#fff;
-  background:linear-gradient(180deg,#ff4d5e,#e0162b);border-radius:${r(.026)}px;padding:${r(.02)}px ${r(.024)}px;
-  box-shadow:0 12px 34px rgba(0,0,0,.45),inset 0 -${r(.005)}px 0 rgba(0,0,0,.15)}
 .site{position:absolute;left:0;right:0;bottom:${r(.045)}px;display:flex;align-items:center;justify-content:center;gap:${r(.014)}px;
   font:700 ${r(.046)}px/1 Unbounded;letter-spacing:-.02em;text-shadow:0 2px 14px rgba(0,0,0,.6)}
 .site svg{width:${r(.07)}px;height:${r(.07)}px;filter:drop-shadow(0 4px 12px rgba(0,0,0,.5))}
@@ -112,7 +109,6 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
 ${fit === "cover" ? "" : `<div class="bg"></div>`}<img class="art" src="${img}">
 <div class="sh t"></div><div class="sh b"></div>
 <div class="plat"><img src="${LOGO[plat]}" onerror="this.remove()">${P.name}</div>
-<div class="pc">-${d.pct}%</div>
 <div class="site">${MARK(P.c1, P.c2, P.c3)}<span>game<i>deal</i>track.com</span></div>
 </body></html>`;
 }
