@@ -7,6 +7,8 @@
 //                                     <plat>-deal-<date>-<id>-<tall|poster|wide|link>.jpg). Each item gets them as "pics";
 //                                     jobs/social.js uses them, else the plain art.
 //   node jobs/social-card.js deals resend   the same for data/social/resend-queue.json (.github/workflows/social-resend.yml)
+//   SOCIAL_REDRAW=1 node jobs/social-card.js deals xbox|ps   draws every waiting deal's pictures again, under new names
+//                                     (after a change to how they look: .github/workflows/social-redraw.yml)
 //
 // Writes data/social/img/<plat>-<week>-tall.jpg (1080×1350, Instagram and Pinterest) and -wide.jpg (1200×630, Bluesky
 // and Facebook). They're uploaded with the other files and served by the site at /social-img/<name> (functions/
@@ -127,14 +129,16 @@ const LOGO = { xbox: SITE + "/img/ph-xbox.png?v=2", ps: SITE + "/img/ph-ps.png" 
 const SHAPES = [["tall", 1080, 1350, "poster"], ["poster", 1000, 1500, "poster"], ["wide", 1600, 900, "hero"], ["link", 1200, 630, "hero"]];
 async function dealCards(name) {   // name: xbox, ps, or resend (its items say their store)
   const file = "social/" + name + "-queue.json", q = read(file, { items: [] }), items = q.items || [];
-  const todo = items.filter(it => it.deal && !it.pics);
+  const redraw = process.env.SOCIAL_REDRAW === "1";
+  const todo = items.filter(it => it.deal && (redraw || !it.pics));
   const out = path.join(DATA, "social", "img");
   fs.mkdirSync(out, { recursive: true });
   if (todo.length) {
     const b = await browser();
     for (const it of todo) {
       const plat = it.plat === "ps" || it.plat === "xbox" ? it.plat : name;
-      const base = plat + "-deal-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + String(it.key).replace(/[^A-Za-z0-9]/g, "").slice(0, 40);
+      const base = plat + "-deal-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + String(it.key).replace(/[^A-Za-z0-9]/g, "").slice(0, 40)
+        + (redraw ? "-r" + Date.now().toString(36) : "");   // a new name: the networks and the site's cache may have the old picture
       const pics = {};
       for (const [shape, w, h, art] of SHAPES) {
         // the art of the shape's kind fills it; else the other one, whole, on a blurred copy of itself
@@ -155,7 +159,8 @@ async function dealCards(name) {   // name: xbox, ps, or resend (its items say t
         }
         if (!done) console.log("Deal card " + it.title + " (" + shape + "): no art loaded, the post keeps the plain picture");
       }
-      if (Object.keys(pics).length) { it.pics = pics; console.log("Deal card: " + base + " (" + it.title + ")"); }
+      // a shape that failed to redraw keeps its old picture
+      if (Object.keys(pics).length) { it.pics = Object.assign({}, it.pics, pics); console.log("Deal card: " + base + " (" + it.title + ")"); }
     }
     await b.close();
     fs.writeFileSync(path.join(DATA, file), JSON.stringify(Object.assign(q, { items })));
