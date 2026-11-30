@@ -95,7 +95,7 @@ const cardOf = (plat, week) => {
 };
 // the game's poster (its portrait store cover) at w wide and h high, all of it shown (black bars when it's narrower)
 const poster = (u, w, h) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) + "&w=" + w + "&h=" + h + "&fit=contain&cbg=000000&output=jpg&q=85" : "";
-// the picture for a network's shape: "tall" 4:5 (Instagram, Facebook), "poster" 2:3 (Pinterest), "wide" 16:9 (X), "link"
+// the picture for a network's shape: "tall" 4:5 (Instagram), "poster" 2:3 (Pinterest), "wide" 16:9 (X, Facebook), "link"
 // 1.91:1 (Bluesky's link card). A deal's own picture (jobs/social-card.js deals: the art filling it, with the discount, the
 // store's logo and the site) when it has one; else the poster for the tall shapes, the hero art (else the cover) for the wide
 const pic = (p, w, shape) => {
@@ -260,7 +260,8 @@ const NETWORKS = {
     async post(p) {
       const message = [p.head, p.line, "", withUtm(p.url, "facebook"), "", p.tags.map(t => "#" + t).join(" ")].join("\n");
       const body = new URLSearchParams({ access_token: env.FB_PAGE_TOKEN });
-      if (p.card || p.image) { body.set("url", pic(p, 1080, "tall")); body.set("caption", message); }
+      // wide: Facebook's desktop feed puts black bars beside a portrait picture
+      if (p.card || p.image) { body.set("url", pic(p, 1600, "wide")); body.set("caption", message); }
       else { body.set("message", message); body.set("link", withUtm(p.url, "facebook")); }
       const r = await ok(await fetch(GRAPH + "/" + env.FB_PAGE_ID + (p.card || p.image ? "/photos" : "/feed"), { method: "POST", body }), "Facebook");
       return r.post_id || r.id;

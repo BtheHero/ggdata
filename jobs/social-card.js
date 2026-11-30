@@ -2,7 +2,7 @@
 //
 //   node jobs/social-card.js          both stores, this week's list (data/weekly/<plat>-index.json, newest week)
 //   node jobs/social-card.js deals xbox|ps   the queued deal posts' pictures (data/social/<plat>-queue.json, after
-//                                     jobs/social.js deals): the game's art filling the picture, with the discount, the
+//                                     jobs/social.js deals): the game's art filling the picture, with the
 //                                     store's logo and the site's address, one per network's shape (SHAPES below:
 //                                     <plat>-deal-<date>-<id>-<tall|poster|wide|link>.jpg). Each item gets them as "pics";
 //                                     jobs/social.js uses them, else the plain art.
@@ -32,6 +32,8 @@ const MARK = (c1, c2, c3) => `<svg viewBox="0 0 48 48"><defs>
   <path d="M12.5 18.5v8m-4-4h8" stroke="#08110e" stroke-width="3.4" stroke-linecap="round"/>
   <circle cx="29.5" cy="18.8" r="2.7" fill="url(#G)"/><circle cx="37.7" cy="26.4" r="2.7" fill="url(#G)"/><path d="M38.3 17.4l-9.4 10.4" stroke="url(#G)" stroke-width="3" stroke-linecap="round"/></svg>`;
 
+// tall (1080×1350): a header, the 5 games one under another, the site. wide (1200×630, shown about 350-500 px wide in
+// the feeds): the header and site on the left, the 5 games on the right in one list, its text big enough to read on a phone
 function html(plat, wk, games, shape) {
   const P = PLAT[plat], tall = shape === "tall";
   const rows = games.map((g, i) => {
@@ -39,54 +41,55 @@ function html(plat, wk, games, shape) {
     return `<div class="g">
       <div class="cv">${img ? `<img src="${esc(img)}${img.includes("playstation") ? "?w=440" : "?w=440&h=440"}">` : ""}<span class="rk">${i + 1}</span></div>
       <div class="tx"><div class="t">${esc(g.title)}</div>
-        <div class="pr"><b>${money(g.price, g.currency)}</b><s>${money(g.msrp, g.currency)}</s></div>
-        ${tall ? "" : `<div class="low" style="visibility:hidden">.</div>`}</div>
+        <div class="pr"><b>${money(g.price, g.currency)}</b><s>${money(g.msrp, g.currency)}</s></div></div>
       <div class="pc">-${pct}%</div></div>`;
   }).join("");
+  // sizes: [tall, wide]
+  const z = (a, b) => (tall ? a : b) + "px";
+  const head = `<div class="hd">${MARK(P.c1, P.c2, P.c3)}<div><h1>This week's top 5 <i>${P.name}</i> Deals</h1><div class="dt">${fmtDay(wk.start)} – ${fmtDay(wk.end)}</div></div></div>`;
+  const foot = `<div class="ft"><b>game<i>deal</i>track.com</b></div>`;
   return `<!doctype html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Figtree:wght@500;600;700;800&display=block" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0}
-body{width:${tall ? 1080 : 1200}px;height:${tall ? 1350 : 630}px;overflow:hidden;font-family:Figtree,sans-serif;color:#eef5f1;
+body{width:${z(1080, 1200)};height:${z(1350, 630)};overflow:hidden;font-family:Figtree,sans-serif;color:#eef5f1;
   background:radial-gradient(ellipse 60% 45% at 100% 0%,${P.c2}55,transparent 70%),radial-gradient(ellipse 50% 40% at 0% 100%,${P.c3}66,transparent 70%),${P.bg};
-  display:flex;flex-direction:column;padding:${tall ? "64px 60px 52px" : "38px 44px 30px"}}
-.hd{display:flex;align-items:center;gap:${tall ? 22 : 16}px}
-.hd svg{width:${tall ? 92 : 64}px;height:${tall ? 92 : 64}px;flex:none;filter:drop-shadow(0 6px 18px ${P.c2}80)}
-.k{font:700 ${tall ? 22 : 15}px/1 Figtree;letter-spacing:.14em;text-transform:uppercase;color:${P.c1}}
-h1{font:800 ${tall ? 47 : 40}px/1.1 Figtree;letter-spacing:-.015em;white-space:nowrap}
+  display:flex;${tall ? "flex-direction:column;padding:64px 60px 52px" : "gap:34px;padding:34px 34px 34px 40px"}}
+.side{width:330px;flex:none;display:flex;flex-direction:column;justify-content:space-between;padding:6px 0 4px}
+.hd{display:flex;${tall ? "align-items:center;gap:22px" : "flex-direction:column;align-items:flex-start;gap:22px"}}
+.hd svg{width:${z(92, 88)};height:${z(92, 88)};flex:none;filter:drop-shadow(0 6px 18px ${P.c2}80)}
+h1{font:800 ${z(47, 54)}/1.08 Figtree;letter-spacing:-.015em;${tall ? "white-space:nowrap" : ""}}
 h1 i{font-style:normal;background:linear-gradient(90deg,${P.c1},${P.c2});-webkit-background-clip:text;background-clip:text;color:transparent}
-.dt{margin-top:${tall ? 10 : 7}px;font:600 ${tall ? 24 : 18}px/1 Figtree;color:${P.mute}}
-.ls{flex:1;display:flex;${tall ? "flex-direction:column;gap:18px;margin:46px 0 34px" : "gap:16px;margin:22px 0 18px;align-items:center"}}
-.g{position:relative;display:flex;${tall ? "align-items:center;gap:26px;flex:1;padding:16px 26px 16px 16px" : "flex-direction:column;flex:1;min-width:0;padding:12px"};
-  background:rgba(255,255,255,.045);border:1px solid ${P.line};border-radius:${tall ? 26 : 20}px}
-.cv{position:relative;flex:none;${tall ? "width:150px;height:150px" : "width:100%;aspect-ratio:1"};border-radius:${tall ? 18 : 14}px;overflow:hidden;background:${P.line}}
+.dt{margin-top:${z(10, 16)};font:600 ${z(24, 28)}/1 Figtree;color:${P.mute}}
+.ls{flex:1;min-width:0;display:flex;flex-direction:column;gap:${z(18, 10)};${tall ? "margin:46px 0 34px" : ""}}
+.g{position:relative;display:flex;align-items:center;gap:${z(26, 18)};flex:1;min-height:0;padding:${tall ? "16px 26px 16px 16px" : "8px 18px 8px 8px"};
+  background:rgba(255,255,255,.045);border:1px solid ${P.line};border-radius:${z(26, 18)}}
+.cv{position:relative;flex:none;width:${z(150, 92)};height:${z(150, 92)};border-radius:${z(18, 12)};overflow:hidden;background:${P.line}}
 .cv img{width:100%;height:100%;object-fit:cover;display:block}
-.rk{position:absolute;left:${tall ? 10 : 8}px;top:${tall ? 10 : 8}px;font:700 ${tall ? 22 : 16}px/1 Unbounded;color:#08110e;background:linear-gradient(180deg,#ffe08a,#ffb020);
-  width:${tall ? 42 : 30}px;height:${tall ? 42 : 30}px;border-radius:50%;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.35)}
-.tx{flex:1;min-width:0;${tall ? "" : "margin-top:10px"}}
-.t{font:700 ${tall ? 34 : 19}px/1.18 Figtree;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;${tall ? "" : "min-height:45px"}}
-.pr{display:flex;align-items:baseline;gap:${tall ? 14 : 8}px;margin-top:${tall ? 10 : 6}px;flex-wrap:wrap}
-.pr b{font:700 ${tall ? 36 : 25}px/1 Unbounded;color:${P.c1}}
-.pr s{font:600 ${tall ? 24 : 16}px/1 Figtree;color:${P.mute}}
-.low{display:inline-block;margin-top:${tall ? 10 : 7}px;font:800 ${tall ? 17 : 12}px/1 Figtree;letter-spacing:.06em;text-transform:uppercase;color:#ffd166}
-.pc{font:700 ${tall ? 34 : 18}px/1 Unbounded;color:#3a2500;background:linear-gradient(180deg,#ffe08a,#ffb020);border-radius:${tall ? 16 : 10}px;
-  padding:${tall ? "14px 16px" : "8px 9px"};flex:none;${tall ? "" : "position:absolute;right:20px;top:20px"};box-shadow:0 8px 24px rgba(255,176,32,.25)}
-.ft{display:flex;align-items:center;justify-content:space-between;font:600 ${tall ? 26 : 17}px/1 Figtree;color:${P.mute}}
-.ft b{font:700 ${tall ? 30 : 20}px/1 Unbounded;color:#eef5f1;letter-spacing:-.02em}
+.rk{position:absolute;left:${z(10, 5)};top:${z(10, 5)};font:700 ${z(22, 16)}/1 Unbounded;color:#08110e;background:linear-gradient(180deg,#ffe08a,#ffb020);
+  width:${z(42, 30)};height:${z(42, 30)};border-radius:50%;display:grid;place-items:center;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.tx{flex:1;min-width:0}
+.t{font:700 ${z(34, 31)}/1.18 Figtree;${tall ? "display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden" : "white-space:nowrap;overflow:hidden;text-overflow:ellipsis"}}
+.pr{display:flex;align-items:baseline;gap:${z(14, 12)};margin-top:${z(10, 6)};flex-wrap:wrap}
+.pr b{font:700 ${z(36, 30)}/1 Unbounded;color:${P.c1}}
+.pr s{font:600 ${z(24, 22)}/1 Figtree;color:${P.mute}}
+.pc{font:700 ${z(34, 30)}/1 Unbounded;color:#3a2500;background:linear-gradient(180deg,#ffe08a,#ffb020);border-radius:${z(16, 12)};
+  padding:${tall ? "14px 16px" : "12px 13px"};flex:none;box-shadow:0 8px 24px rgba(255,176,32,.25)}
+.ft{display:flex;align-items:center;justify-content:space-between;font:600 ${z(26, 22)}/1 Figtree;color:${P.mute}}
+.ft b{font:700 ${z(30, 26)}/1 Unbounded;color:#eef5f1;letter-spacing:-.02em}
 .ft b i{font-style:normal;color:${P.c1}}
 </style></head><body>
-<div class="hd">${MARK(P.c1, P.c2, P.c3)}<div><h1>This week's top 5 <i>${P.name}</i> Deals</h1><div class="dt">${fmtDay(wk.start)} – ${fmtDay(wk.end)}</div></div></div>
-<div class="ls">${rows}</div>
-<div class="ft"><b>game<i>deal</i>track.com</b></div>
+${tall ? head + `<div class="ls">${rows}</div>` + foot : `<div class="side">${head}${foot}</div><div class="ls">${rows}</div>`}
 </body></html>`;
 }
 
-// one deal: the game's art filling the picture, with the discount, the store's logo and the site's address on it.
+// one deal: the game's art filling the picture, with the store's logo and the site's address on it (the discount is in the post's text).
 // fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (art of
 // another shape, e.g. a portrait poster on a wide picture, when the game has no art of the right shape)
 const sized = (u, w) => u + (u.includes("?") ? "&" : "?") + "w=" + w;
 function dealHtml(plat, it, w, h, src, fit) {
-  const P = PLAT[plat], d = it.deal, s = Math.min(w, h), r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
+  const P = PLAT[plat], s = Math.max(Math.min(w, h), w * .75),   // a landscape picture shows narrower than its width suggests: bigger marks
+    r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
   return `<!doctype html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Figtree:wght@700;800&display=block" rel="stylesheet">
 <style>
@@ -101,9 +104,6 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
   border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);
   font:800 ${r(.048)}px/1 Figtree;letter-spacing:.01em;box-shadow:0 8px 26px rgba(0,0,0,.35)}
 .plat img{height:${r(.072)}px;width:auto;display:block}
-.pc{position:absolute;right:${r(.045)}px;top:${r(.045)}px;font:800 ${r(.075)}px/1 Unbounded;letter-spacing:-.03em;color:#fff;
-  background:linear-gradient(180deg,#ff4d5e,#e0162b);border-radius:${r(.026)}px;padding:${r(.02)}px ${r(.024)}px;
-  box-shadow:0 12px 34px rgba(0,0,0,.45),inset 0 -${r(.005)}px 0 rgba(0,0,0,.15)}
 .site{position:absolute;left:0;right:0;bottom:${r(.045)}px;display:flex;align-items:center;justify-content:center;gap:${r(.014)}px;
   font:700 ${r(.046)}px/1 Unbounded;letter-spacing:-.02em;text-shadow:0 2px 14px rgba(0,0,0,.6)}
 .site svg{width:${r(.07)}px;height:${r(.07)}px;filter:drop-shadow(0 4px 12px rgba(0,0,0,.5))}
@@ -112,7 +112,6 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
 ${fit === "cover" ? "" : `<div class="bg"></div>`}<img class="art" src="${img}">
 <div class="sh t"></div><div class="sh b"></div>
 <div class="plat"><img src="${LOGO[plat]}" onerror="this.remove()">${P.name}</div>
-<div class="pc">-${d.pct}%</div>
 <div class="site">${MARK(P.c1, P.c2, P.c3)}<span>game<i>deal</i>track.com</span></div>
 </body></html>`;
 }
@@ -121,9 +120,9 @@ const SITE = "https://gamedealtrack.com";
 // the platforms' logos, as the site shows them (its img/ph-*.png); a picture without it if it doesn't load
 const LOGO = { xbox: SITE + "/img/ph-xbox.png?v=2", ps: SITE + "/img/ph-ps.png" };
 // each network's picture, in its feed's best shape, and the art it's drawn from first (the other one framed, else)
-//   tall    1080×1350 (4:5)    Instagram and Facebook
+//   tall    1080×1350 (4:5)    Instagram
 //   poster  1000×1500 (2:3)    Pinterest
-//   wide    1600×900  (16:9)   X
+//   wide    1600×900  (16:9)   X and Facebook
 //   link    1200×630  (1.91:1) Bluesky (its link card)
 const SHAPES = [["tall", 1080, 1350, "poster"], ["poster", 1000, 1500, "poster"], ["wide", 1600, 900, "hero"], ["link", 1200, 630, "hero"]];
 async function dealCards(name) {   // name: xbox, ps, or resend (its items say their store)
