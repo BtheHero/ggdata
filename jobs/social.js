@@ -141,8 +141,8 @@ function reviewsOf(plat, id) {
 const gameKey = t => String(t).toLowerCase().replace(/[™®©]/g, "").replace(/\b(standard|deluxe|ultimate|premium|gold|complete|definitive|digital|special|game of the year|goty|enhanced|anniversary|cross-gen)\b( edition| bundle)?/g, " ")
   .replace(/\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
 const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
-// a deal's text: "Halo: Reach is $9.99 on Xbox (-75%). Deal ends Dec 3." (the link follows it in the post)
-const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (-" + pct + "%)." +
+// a deal's text: "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." (the link follows it in the post)
+const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (" + pct + "% off)." +
   (ends && Date.parse(ends) ? " Deal ends " + new Date(ends).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "." : "");
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
