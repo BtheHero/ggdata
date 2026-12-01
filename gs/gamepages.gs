@@ -327,8 +327,10 @@ function addRelated_(games, ps) {
     const eds = byKey[k];
     if (eds.length < 2 || eds.length > 30) return;   // a very long list is a common name, not one game's editions
     eds.forEach(x => {
-      const others = eds.filter(y => y !== x).sort((a, b) => (a.g.m || a.g.pr || 1e9) - (b.g.m || b.g.pr || 1e9) || b.pop - a.pop).slice(0, 10);
-      x.g.ed = others.map(y => [y.id, y.g.t, art(y.g), y.g.pr || 0, y.g.m || 0]);
+      // (a page the store doesn't sell, np, isn't an edition to buy: it showed as "Free". Mass Effect Legendary Edition
+      // listed Mass Effect: Andromeda Deluxe Edition, a Game Pass entry, that way. Its own page still lists the others)
+      const others = eds.filter(y => y !== x && !y.g.np).sort((a, b) => (a.g.m || a.g.pr || 1e9) - (b.g.m || b.g.pr || 1e9) || b.pop - a.pop).slice(0, 10);
+      if (others.length) x.g.ed = others.map(y => [y.id, y.g.t, art(y.g), y.g.pr || 0, y.g.m || 0]);
     });
   });
 }
@@ -730,7 +732,7 @@ function gamePagesFor_(pre) {
     const add = {};
     Object.keys(games).forEach(id => {
       const g = games[id];
-      if (g.a || g.kd || !g.ed) return;
+      if (g.a || g.kd || g.np || !g.ed) return;   // (an unsold page isn't added to its editions' lists: see addRelated_)
       g.ed.forEach(r => {
         const y = games[r[0]];
         if (!y || y.a || y.kd || r[0] === id || (y.ed || []).some(x => x[0] === id)) return;

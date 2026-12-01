@@ -527,7 +527,9 @@ function enrichGames_(games, startTime) {
           if (art && art.Uri && (portrait_(art.Width, art.Height) || !posters_()[String(p.ProductId).toUpperCase()])) g.image = art.Uri.startsWith("//") ? "https:" + art.Uri : art.Uri;
           g.released = relDate_(p);
           let ends = Infinity;
+          // the end of the sale everyone can buy at: gift offers can end days before it, subscribers' offers at other times
           (p.DisplaySkuAvailabilities || []).forEach(sku => (sku.Availabilities || []).forEach(a => {
+            if (!(a.Actions || []).includes("Purchase") || a.RemediationRequired) return;
             const t = Date.parse(a.Conditions && a.Conditions.EndDate);
             const pr = a.OrderManagementData && a.OrderManagementData.Price;
             if (t > Date.now() && t < Date.UTC(3000, 0, 1) && pr && pr.ListPrice < pr.MSRP) ends = Math.min(ends, t);

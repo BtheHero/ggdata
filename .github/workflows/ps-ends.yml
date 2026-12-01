@@ -1,0 +1,43 @@
+# PlayStation: the regions whose sale has just ended, read again (node run.js psends), so their ended sales leave the site
+# then instead of at the next daily read. About half the regions' deals have no known end time, and the site can only end
+# those when their store is read again. The stores end their sales at 07:59 UTC (the Americas), 14:59 UTC (Japan, Korea,
+# Hong Kong, Taiwan and South-East Asia) and 23:59 UTC (the rest): each run follows one of those. Regions with no ended
+# sale are skipped, so a run usually takes a few minutes.
+name: PlayStation sale ends
+on:
+  schedule:
+    - cron: "23 8 * * *"
+    - cron: "23 15 * * *"
+    - cron: "23 0 * * *"
+  workflow_dispatch:
+concurrency:
+  group: ps-files   # jobs that write the same files wait for each other (the others run alongside: each uploads only what it changed)
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      SEED_PS: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download the saved files
+        run: aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "media/*" --exclude "compare/*" --exclude "xbox_games_*" --exclude "ps_games_*"
+      - name: Note what was downloaded
+        run: node tools/upload.js snapshot
+      - name: Copy files from the site
+        env:
+          SOURCE_API: ${{ secrets.SOURCE_API }}
+        run: node seed.js
+      - name: Read the regions whose sale ended again
+        run: node run.js psends
+      - name: Upload the files
+        if: always()
+        run: node tools/upload.js push   # only the files this job changed
