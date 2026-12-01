@@ -757,6 +757,9 @@ function gamePagesFor_(pre) {
         const e = ep[pid];
         // (a franchise page holds several games: "Call of Duty" has Modern Warfare 4, Black Ops 7…; only this game's editions)
         if (!e || !e[3] || e[1] === null || NOT_ED.test(e[3]) || psGameKey_(e[3]) !== game) return;
+        // (nor a demo or trial, or a $0 product on a paid game's page: "Free Access", "Friend's Pass", "Free Starter Pack".
+        // They read "Free" next to the game's price, as if the game were free)
+        if (PS_DEMO.test(e[3]) || (e[1] === 0 && g.m > 0)) return;
         // the edition the page shows: the one its price is for (pp), else the one with its price
         if (g.pp ? pid === g.pp : !shown.done && e[0] === g.pr && e[1] === g.m) { shown.done = true; return; }
         const was = games[pid], main = !!(was && was.a === id);
