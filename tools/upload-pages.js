@@ -3,9 +3,9 @@
 //
 //   node tools/upload-pages.js <out dir> <run id>
 //
-// The packs go up first and the indexes after, so an index never points at a pack that isn't there yet. Then the
-// older packs are deleted, keeping each shard's previous one: the site keeps an index for a few minutes (up to an hour
-// when the bucket is slow to answer), and an index it still holds may point at it.
+// The packs go up first and the indexes after, so an index never points at a pack that isn't there yet. Then each
+// shard's older packs are deleted (keeping the previous one doubled the bucket: 7.6 GB of its 8.6). The site may still
+// hold an index from before for up to an hour; when its pack is gone, it reads the index again (gtracker lib/prerendered.js).
 // Needs R2 (endpoint) and the AWS_* keys in the environment, like the aws commands in the workflows.
 const path = require("path"), { execFileSync } = require("child_process");
 const [outDir, run] = process.argv.slice(2);
@@ -29,12 +29,12 @@ retry(["s3", "sync", SRC, BUCKET, "--exclude", "*.json", "--content-type", "appl
 retry(["s3", "sync", SRC, BUCKET, "--exclude", "*", "--include", "*.json", "--content-type", "application/json"], 3);
 console.log("Uploaded the pages of run " + run);
 
-// pages/<plat>/<n>/<run>.bin: by shard, newest first; all but the two newest deleted
+// pages/<plat>/<n>/<run>.bin: by shard, newest first; all but the newest deleted
 const keys = aws(["s3", "ls", BUCKET + "/", "--recursive"], { encoding: "utf8" }).split("\n").map(l => l.trim().split(/\s+/).pop()).filter(Boolean);
 const byShard = {};
 keys.forEach(k => { const m = /^pages\/(\w+)\/(\d+)\/(\d+)\.bin$/.exec(k); if (m) (byShard[m[1] + "/" + m[2]] = byShard[m[1] + "/" + m[2]] || []).push([Number(m[3]), k]); });
 let removed = 0;
 Object.values(byShard).forEach(list => {
-  list.sort((a, b) => b[0] - a[0]).slice(2).forEach(([, k]) => { aws(["s3", "rm", "s3://ggdata/" + k]); removed++; });
+  list.sort((a, b) => b[0] - a[0]).slice(1).forEach(([, k]) => { aws(["s3", "rm", "s3://ggdata/" + k]); removed++; });
 });
 console.log("Removed " + removed + " older packs");
