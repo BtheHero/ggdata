@@ -27,6 +27,10 @@ const PS_ALL_GAMES = "28c9c2b2-cecc-415c-9a08-482a605cb104";
 const PS_UBISOFT_PLUS = "db65f8d8-e606-49af-9a9a-23a05f55bd9a";   // the store's "Ubisoft+ Classics" list
 const PS_STORE = "https://store.playstation.com/en-us/";
 const PS_MAX_LOOKUPS = 2500;          // per-game requests per run
+// Sale end dates have their own, larger allowance: a store-wide sale can start with thousands of new deals at once (3,500
+// on Nov 30), and with the shared 2,500 (800 in the afternoon run) about a thousand of them showed no end date and stayed
+// out of "Ending soon" until a later run. Each deal is looked up once per sale, and the lookups stop at PS_LOOKUP_UNTIL_MS.
+const PS_MAX_END_LOOKUPS = 6000;
 const PS_LOOKUP_UNTIL_MS = 15 * 60 * 1000;    // per-game lookups stop here (no 6-minute limit on GitHub)
 
 // Run this ONCE manually: the daily PlayStation exports.
@@ -671,7 +675,7 @@ function exportPlayStation_(opts) {
     const o = cache.offers[g.productId];
     // look up again only when the list price changed since the last lookup, or the sale it found has ended
     return !o || o.v !== PS_OFFER_VERSION || o.seen !== g.price || (o.end && o.end < now);
-  }).map(g => g.productId).slice(0, maxLookups - needRelease.length);
+  }).map(g => g.productId).slice(0, maxLookups > 0 ? Math.max(maxLookups - needRelease.length, PS_MAX_END_LOOKUPS) : 0);
   const offers = psLookup_("productRetrieveForCtasWithPrice", needOffer, deadline);
   const listPrice = {};
   games.forEach(g => { listPrice[g.productId] = g.price; });
@@ -681,7 +685,7 @@ function exportPlayStation_(opts) {
   });
 
   const needDetails = games.map(g => g.productId).filter(id => !cache.details[id])
-    .slice(0, Math.max(0, maxLookups - needRelease.length - needOffer.length));
+    .slice(0, Math.max(0, maxLookups - needRelease.length - Math.min(needOffer.length, maxLookups)));
   const details = psLookup_("metGetProductById", needDetails, deadline);
   saveDetails(details);
   // forget sale details of games no longer on sale

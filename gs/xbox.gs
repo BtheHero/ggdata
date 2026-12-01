@@ -309,6 +309,7 @@ function exportUS_() {
   try { saveJsonToDrive_({ updatedAt: new Date().toISOString(), games: ADDON_GAMES }, "xbox_addon_games.json", "XADDONGAMES_FILE_ID"); } catch (e) { Logger.log("Add-on games file failed: " + e.message); }
   const gamePass = enrichGames_(games, startTime);
   try { loadXpa_(); games.forEach(g => { if (isXpa_(g.productId)) g.xpa = 1; }); } catch (e) { Logger.log("Play Anywhere tags failed: " + e.message); }
+  dropCopies_(games);
   try { updateHistory_(catalog, games); } catch (e) { Logger.log("History update failed: " + e.message); }
 
   const file = saveJsonToDrive_({
@@ -404,6 +405,22 @@ function posters_() {
 }
 // A browse list game's cover: its checked portrait cover when known (the browse list often gives no sizes, and then
 // pickImage_ can only guess, often the square box art), else pickImage_'s pick
+// The store sometimes lists the same game twice under two product ids, same name, same devices, same price and same art
+// (Age of Empires IV: Anniversary Edition on PC): the deals pages showed two identical cards. Only the first is kept,
+// the Play Anywhere one or else the more popular. Listings that differ in price or art are left alone: they're different
+// versions (Xbox One and Series X|S, a cheaper older edition) and one may be the better deal.
+function dropCopies_(games) {
+  const keep = Object.create(null);
+  const sig = g => [String(g.title || "").trim().toLowerCase(), g.pc ? 1 : 0, g.price, g.msrp, g.image || ""].join("|");
+  games.forEach(g => {
+    if (!g.title || !g.image) return;
+    const k = sig(g), o = keep[k];
+    if (!o || (g.xpa && !o.xpa) || (!!g.xpa === !!o.xpa && (g.rank || 1e9) < (o.rank || 1e9))) keep[k] = g;
+  });
+  const n = games.length;
+  for (let i = games.length - 1; i >= 0; i--) { const g = games[i]; if (g.title && g.image && keep[sig(g)] !== g) games.splice(i, 1); }
+  if (games.length < n) Logger.log("Same game listed twice: " + (n - games.length) + " copies left out");
+}
 function coverOf_(product) {
   const p = product && product.productId && posters_()[String(product.productId).toUpperCase()];
   return p ? (p.startsWith("http") ? p : IMG_PREFIX + p) : pickImage_(product);
