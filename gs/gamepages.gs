@@ -895,11 +895,13 @@ function gamePagesFor_(pre) {
     });
     console.log("Xbox editions with their contents: " + n + "; add-ons included in an edition: " + Object.keys(inb).length);
   }
-  // "Included in": the editions' and bundles' titles and art, for the pages of the add-ons and games they hold (g.inb ids -> [id, title, art])
+  // "Included in": the editions' and bundles' titles, art and US prices, for the pages of the add-ons and games they hold
+  // (g.inb ids -> [id, title, art, price, full price]; one not sold on its own has no price, rather than 0, 0, which reads as free)
   Object.keys(games).forEach(id => {
     const g = games[id];
     if (!g.inb || !g.inb.length || !Array.isArray(g.inb) || Array.isArray(g.inb[0])) return;
-    g.inb = g.inb.filter(x => games[x] && games[x].t).map(x => [x, games[x].t, String(games[x].q || games[x].i || "").replace("https://image.api.playstation.com/vulcan/ap/rnd/", "~")]);
+    g.inb = g.inb.filter(x => games[x] && games[x].t).map(x => [x, games[x].t, String(games[x].q || games[x].i || "").replace("https://image.api.playstation.com/vulcan/ap/rnd/", "~")]
+      .concat(!games[x].np && (games[x].pr > 0 || games[x].m > 0) ? [games[x].pr || 0, games[x].m || 0] : []));
     if (!g.inb.length) delete g.inb;
   });
 
