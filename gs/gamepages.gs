@@ -313,16 +313,32 @@ function addRelated_(games, ps) {
   // Other editions of the same game (Standard, Deluxe, Ultimate, the PC version…), cheapest first: ed
   // the game a title is an edition of: what's left without a last part naming an edition ("… - Vault Edition",
   // ": Ultimate Edition", "… - Cross-Gen Bundle") or an edition word before "Edition"/"Bundle", and the platform
-  const edKey = t => {
+  const EDW = /\s*((standard|deluxe|ultimate|premium|gold|vault|complete|definitive|digital|collector'?s|anniversary|special|enhanced|legendary|launch|cross-gen|game of the year|goty|platinum|limited|super|\d+(st|nd|rd|th))\s+)+(edition|bundle)\b.*$/i;
+  // fine: the same, keeping what's left of that last part once its edition words go ("Legacy of Atlantis" from "Tomb Raider:
+  // Legacy of Atlantis Standard Edition"), for telling a subtitle from an edition's name (below)
+  const edKey = (t, fine) => {
     let s = String(t || "").replace(/[™®©]/g, "").replace(/\s*[([](pc|windows|xbox[^)\]]*|ps[45][^)\]]*)[)\]]\s*$/i, "");
     const parts = s.split(/\s*(?:[:–—|]|\s-\s)\s*/);   // only the part after the last separator can name the edition
-    if (parts.length > 1 && /\b(edition|bundle|version)\b/i.test(parts[parts.length - 1])) s = parts.slice(0, -1).join(" ");
-    s = s.replace(/\s*((standard|deluxe|ultimate|premium|gold|vault|complete|definitive|digital|collector'?s|anniversary|special|enhanced|legendary|launch|cross-gen|game of the year|goty|platinum|limited|super|\d+(st|nd|rd|th))\s+)+(edition|bundle)\b.*$/i, "");
-    return editionKey_(s);
+    if (parts.length > 1 && /\b(edition|bundle|version)\b/i.test(parts[parts.length - 1])) {
+      const rest = fine ? parts[parts.length - 1].replace(EDW, "").replace(/\s*\b(edition|bundle|version)\b.*$/i, "") : "";
+      s = parts.slice(0, -1).concat(rest ? [rest] : []).join(" ");
+    }
+    return editionKey_(s.replace(EDW, ""));
   };
   const NOT_EDITION = /\b(add-?ons?|upgrade|season pass|dlc|expansion pass|soundtrack|launcher|credits|currency|points|coins|virtual currency|costume|skins?|purchase bonus|pre-?order bonus)\b/i;
   const byKey = Object.create(null);   // (no built-in keys: a game called "Constructor" is just a name)
-  list.forEach(x => { const k = edKey(x.g.t); if (!x.g.kd && !NOT_EDITION.test(x.g.t) && k) (byKey[k] = byKey[k] || []).push(x); });
+  list.forEach(x => { const k = edKey(x.g.t); if (!x.g.kd && !NOT_EDITION.test(x.g.t) && k) { x.fk = edKey(x.g.t, true); (byKey[k] = byKey[k] || []).push(x); } });
+  // A last part can be an edition's own name ("Fallout 76: Deathclaw Pet Deluxe Edition") or a game's subtitle with the edition
+  // after it ("Tomb Raider: Legacy of Atlantis Standard Edition", which isn't an edition of Tomb Raider: Definitive Edition).
+  // A subtitle that two titles share, or that is a game's whole name, is a game: those titles move to their own list
+  Object.keys(byKey).forEach(k => {
+    const n = Object.create(null);
+    byKey[k].forEach(x => { if (x.fk !== k) n[x.fk] = (n[x.fk] || 0) + 1; });
+    const move = byKey[k].filter(x => x.fk !== k && (n[x.fk] >= 2 || byKey[x.fk]));
+    if (!move.length) return;
+    byKey[k] = byKey[k].filter(x => move.indexOf(x) < 0);
+    move.forEach(x => (byKey[x.fk] = byKey[x.fk] || []).push(x));
+  });
   Object.keys(byKey).forEach(k => {
     const eds = byKey[k];
     if (eds.length < 2 || eds.length > 30) return;   // a very long list is a common name, not one game's editions
