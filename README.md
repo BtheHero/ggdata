@@ -26,6 +26,11 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   in `<plat>_kept.json` and made again at the store's own price, checked every 21 days; once the store stops selling it,
   its address goes to its game's page, or answers "gone" (410)
 - `gs/addons.gs`: Xbox add-ons, and what each edition includes (`xbox_bundles.json`); every add-on gets a game page
+- `jobs/images.js`: the site's own copies of the game art (covers and square art 200 and 400 px wide, key art 960 px, as WebP),
+  so pages don't wait on the stores' image servers (PlayStation's sends phones pictures several times too big). Only art not
+  copied yet is fetched, `IMG_MAX` pictures a run (12000); `data/img_<plat>.json` lists what's done. `images.yml`, after each
+  Xbox, PlayStation and Media run. Off until the repository variable `IMG_BUCKET` names the image bucket, a bucket of its own
+  made public on a custom domain (the site's `IMG_HOST`); the R2 keys must be able to write to it
 - `jobs/social-card.js`: the weekly roundup's pictures (the week's top 5 deals, tall and wide), served by the site at /social-img/
 - `jobs/social.js`: posts big deals (2 a day on each store) and the week's best deals (Sundays) to Bluesky, Facebook, Instagram, Pinterest and X, one at a time through the day (`social-queue.yml`, hourly); setup in `SOCIAL.md`
 - `tools/report.js`: a report on the automatic jobs (`node tools/report.js report/`): every run of the last 7 days, its

@@ -1,0 +1,52 @@
+# The site's own copies of the game art (jobs/images.js), after each run that can bring new games or new art.
+# Off until the repository variable IMG_BUCKET names the image bucket (a bucket of its own, public at the site's IMG_HOST:
+# the data bucket stays private). The R2 keys must be allowed to write to it.
+name: Images
+on:
+  workflow_run:
+    workflows: [Xbox, PlayStation, Media]
+    types: [completed]
+  workflow_dispatch:
+concurrency:
+  group: images   # one at a time: each run reads the list of copies the one before saved
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  images:
+    if: ${{ vars.IMG_BUCKET != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      IMG_BUCKET: ${{ vars.IMG_BUCKET }}
+      IMG_MAX: ${{ vars.IMG_MAX }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download the game data and the list of copies
+        run: aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "xbox_games_*" --include "ps_games_*" --include "media/*" --include "img_*.json"
+      - name: Install the image tool
+        run: npm install --no-save --no-package-lock --silent sharp@0.34.4
+      - name: Make the copies
+        run: |
+          node jobs/images.js xbox out
+          node jobs/images.js ps out
+      # the pictures first, then the lists: a list never names a copy that isn't there. (cp, not sync: sync would list
+      # the whole bucket every run, and each listing is a paid operation.) The stores give new art a new address, so a
+      # copy never changes: browsers and Cloudflare keep it for a year.
+      - name: Upload the copies
+        run: |
+          [ -d out ] || exit 0
+          for i in 1 2 3; do
+            aws s3 cp out "s3://$IMG_BUCKET" --recursive --endpoint-url "$R2" --only-show-errors --content-type image/webp --cache-control "public, max-age=31536000, immutable" && break
+            [ $i = 3 ] && exit 1; echo "Upload failed, trying again"; sleep $((30 * i))
+          done
+      - name: Upload the lists of copies
+        run: |
+          for p in xbox ps; do aws s3 cp "data/img_$p.json" "s3://ggdata/data/img_$p.json" --endpoint-url "$R2" --only-show-errors --content-type application/json; done
