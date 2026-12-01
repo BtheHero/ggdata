@@ -350,6 +350,14 @@ async function conceptOf(slug, known) {
   } catch (e) {}
   return known[slug] || null;
 }
+// the edition PS Plus has of a game (game key): the one in a PS Plus tier, else its standard edition. The game's main
+// edition (the most rated) is often a deluxe one PS Plus doesn't include, shown at its own price ("DEATH STRANDING 2:
+// ON THE BEACH Digital Deluxe Edition" for Death Stranding 2)
+const plusEdition = k => {
+  const inPlus = (byGame[k] || []).filter(id => (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t)));
+  return inPlus.length ? inPlus.slice().sort(stdCmp)[0] : standard[k] || main[k] || null;
+};
+const asPlus = id => (id && games[id] && plusEdition(gid(id))) || id;
 async function psPlus() {
   const now = new Set(ids.filter(id => isGame(games[id]) && (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t))));
   const kept = read("ps_plus_added.json", null), keep = kept || { games: {}, concepts: {} };
@@ -365,7 +373,7 @@ async function psPlus() {
       else id = byTitle[editionKey(f.name)] || null;
       if (!id) { console.log("PS Plus what's new: no game found for " + (f.slug || f.name)); continue; }
       const k = gid(id), day = f.date ? dayOf(f.date, NOW) : null, old = saved[k];
-      if (day && day > NOW) { soon.push(Object.assign(clean(entry(id, games[id])), { tier: "Extra & Premium", announced: new Date(day).toISOString().slice(0, 10) })); continue; }   // not in the catalog yet
+      if (day && day > NOW) { id = asPlus(id); soon.push(Object.assign(clean(entry(id, games[id])), { tier: "Extra & Premium", announced: new Date(day).toISOString().slice(0, 10) })); continue; }   // not in the catalog yet
       saved[k] = { id, cat: f.cat, d: day || (old && old.d) || undated };
     }
     console.log("PS Plus what's new: " + found.length + " games on the page" + (r.ok ? "" : " (HTTP " + r.status + ")"));
@@ -373,7 +381,7 @@ async function psPlus() {
   Object.keys(saved).forEach(k => { if (!(saved[k].d > NOW - PSPLUS_NEW_DAYS * DAY) || !games[saved[k].id]) delete saved[k]; });
   write("ps_plus_added.json", { updatedAt: new Date().toISOString(), games: saved, concepts });
   const added = Object.keys(saved).sort((a, b) => saved[b].d - saved[a].d || rc(saved[b].id) - rc(saved[a].id))
-    .map(k => Object.assign(clean(entry(saved[k].id, games[saved[k].id])), { added: new Date(saved[k].d).toISOString().slice(0, 10), cat: saved[k].cat }));
+    .map(k => { const id = asPlus(saved[k].id); return Object.assign(clean(entry(id, games[id])), { added: new Date(saved[k].d).toISOString().slice(0, 10), cat: saved[k].cat }); });
   // the PlayStation Blog's monthly announcements: "PlayStation Plus Monthly Games for December: A, B, C" and
   // "PlayStation Plus Game Catalog for December: A, B, C and more"
   let coming = [];
@@ -390,7 +398,7 @@ async function psPlus() {
       const tier = /monthly/i.test(it.title) ? "Essential" : /premium/i.test(it.title) ? "Premium" : "Extra & Premium";
       const list = String(it.title.split(/:\s*/).slice(1).join(": ")).replace(/,?\s*(and|&)\s*more\b.*$/i, "");
       list.split(/,\s*|\s+(?:and|&)\s+/).forEach(n => {
-        const id = byKey[editionKey(n)];
+        const id = asPlus(byKey[editionKey(n)]);
         if (id && !now.has(id) && !saved[gid(id)] && !out.some(x => x.id === id)) out.push(Object.assign(clean(entry(id, games[id])), { tier, announced: new Date(it.date).toISOString().slice(0, 10) }));
       });
     });
