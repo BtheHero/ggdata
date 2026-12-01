@@ -1107,6 +1107,9 @@ function updateHistory_(catalog, games) {
     g.atLow = !!(d && d.ever);
     g.dealScore = d && d.score ? d.score : undefined;   // (none for games with too few ratings: POP_RATINGS)
     g.lowEver = d ? d.low : undefined;
+    // its store ratings and Metascore, for the site's deal pages ("Great games for less": 1,000+ ratings or a Metascore of 75+)
+    g.rc = RATINGS[id] ? RATINGS[id][1] || undefined : undefined;
+    g.mc = mcNum_(scores[id] || scores[g.productId]) || undefined;
   });
 
   saveJsonToDrive_(data, "xbox_history.json", "HISTORY_FILE_ID");

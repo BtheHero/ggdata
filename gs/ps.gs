@@ -911,6 +911,9 @@ function psUpdateHistory_(games, onSale) {
     g.atLow = !!(d && d.ever);   // a new low (as on Xbox: the first time it's this cheap)
     g.dealScore = d && d.score ? d.score : undefined;   // (none for games with too few ratings: POP_RATINGS in xbox.gs)
     g.lowEver = d ? d.low : undefined;
+    // its store ratings and Metascore, for the site's deal pages (as on Xbox)
+    g.rc = st && st[1] ? Number(st[1]) || undefined : undefined;
+    g.mc = mcNum_(scores[g.productId]) || undefined;
   });
   saveJsonToDrive_(data, "ps_history.json", "PS_HISTORY_FILE_ID");
   Logger.log("PlayStation history: " + Object.keys(data.h).length + " games tracked since " + data.since +
