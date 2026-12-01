@@ -1,6 +1,6 @@
 # The site's own copies of the game art (jobs/images.js), after each run that can bring new games or new art.
-# Off until the repository variable IMG_BUCKET names the image bucket (a bucket of its own, public at the site's IMG_HOST:
-# the data bucket stays private). The R2 keys must be allowed to write to it.
+# The copies go in the ggimg bucket (a bucket of its own, public at img.gamedealtrack.com, the site's IMG_HOST: the data
+# bucket stays private); the repository variable IMG_BUCKET can name another. The R2 keys must be allowed to write to it.
 name: Images
 on:
   workflow_run:
@@ -14,7 +14,6 @@ permissions:
   contents: read
 jobs:
   images:
-    if: ${{ vars.IMG_BUCKET != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -22,7 +21,7 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       R2: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-      IMG_BUCKET: ${{ vars.IMG_BUCKET }}
+      IMG_BUCKET: ${{ vars.IMG_BUCKET || 'ggimg' }}
       IMG_MAX: ${{ vars.IMG_MAX }}
     steps:
       - uses: actions/checkout@v5
