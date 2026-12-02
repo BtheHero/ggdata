@@ -104,6 +104,9 @@ function psCodeKey_(id) {
   if (!m || !/[A-Z].*[A-Z].*[A-Z]/.test(m[2]) || /^(FULLGAME|FULL|GAME|MAINGAME|BASEGAME|APPLICATION|PRODUCT)\d*$/.test(m[2])) return "";
   return m[1].slice(0, 2) + ":" + m[2];
 }
+// Sony's product type in words: FULL_GAME -> "Full Game", ADD_ON_PACK -> "Add-On Pack"
+const psKindName_ = c => String(c || "").toLowerCase().split("_").filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(" ").replace(/\bAdd On\b/, "Add-On");
+
 function psDealKey_(p) {
   const t = norm_(cleanTitle_(p.name));
   return t ? "t:" + t + "|" + (p.storeDisplayClassification || "") + "|" + (p.platforms || []).slice().sort().join("+") : String(p.id);
@@ -1210,8 +1213,10 @@ function exportPsRegion_(code, startTime) {
   const storeBase = "https://store.playstation.com/" + PS_REGIONS[code].toLowerCase() + "/product/";
   const extra = sale.filter(p => !us[keyOf(p)]).map(p => {
     const tiers = psTiers_(p.price, [p.id]).filter(t => t !== "pspremium");   // can't tell Premium catalog from a trial here
+    // kind: in English, as the US list has it ("Full Game", "Add-On Pack"), so the site and the app can leave out the add-ons
+    // (the localized name is in the region's language, and a title in Japanese gives no key to read it from)
     return { productId: p.id, key: keyOf(p), title: psName_(p.name), publisher: "", image: psImage_(p.media), pc: false,
-             platforms: p.platforms || [], url: storeBase + p.id, subs: psSubs_(tiers), tiers: tiers, genres: [] };
+             platforms: p.platforms || [], url: storeBase + p.id, subs: psSubs_(tiers), tiers: tiers, genres: [], kind: psKindName_(p.storeDisplayClassification) };
   });
 
   // the home page's count of deals in this store: games only, PS4 and PS5 versions of the same game once (as in the US)
