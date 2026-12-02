@@ -88,6 +88,31 @@ ${tall ? head + `<div class="ls">${rows}</div>` + foot : `<div class="side">${he
 // one deal: the game's art filling the picture, with the store's logo (no name) and the site's address on it (the discount is in the post's text).
 // fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (art of
 // another shape, e.g. a portrait poster on a wide picture, when the game has no art of the right shape)
+// a deal's 16:9 art when its queue item has none: the media job (jobs/media.js, once a day) may have found it since
+// the deal was queued. Its hero art, else its first screenshot; PlayStation media is kept by the game's catalog id, else
+// the product id. The media files aren't downloaded by the store runs: fetched from the bucket here.
+const SHARDS = 64, mediaCache = {};
+const shardOf = id => { let h = 0; const s = String(id).toUpperCase(); for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0; return h % SHARDS; };
+function load(f) {
+  let m = read(f, null);
+  if (!m && process.env.R2) {
+    const tmp = path.join(require("os").tmpdir(), "card-" + f.replace(/\//g, "-"));
+    try { require("child_process").execFileSync("aws", ["s3", "cp", "s3://ggdata/data/" + f, tmp, "--endpoint-url", process.env.R2, "--only-show-errors"]);
+      m = JSON.parse(fs.readFileSync(tmp, "utf8")); } catch (e) { m = null; }
+  }
+  return m;
+}
+let psIds = null;
+function wideArt(plat, id) {
+  if (plat === "ps" && !psIds) { psIds = {}; ((load("ps_catalog.json") || {}).games || []).forEach(r => { if (r[0] && r[13]) psIds[r[13]] = String(r[0]); }); }
+  const es = (plat === "ps" ? [psIds[id], id] : [id]).filter(Boolean).map(k => {
+    const f = "media/" + plat + "-" + shardOf(k) + ".json";
+    if (!(f in mediaCache)) mediaCache[f] = (load(f) || {}).games || {};
+    return mediaCache[f][k] || mediaCache[f][String(k).toUpperCase()];
+  }).filter(Boolean);
+  const u = (es.find(e => e.h) || {}).h || ((es.find(e => e.s && e.s[0]) || {}).s || [])[0];
+  return fullImg(u);
+}
 const sized = (u, w) => u + (u.includes("?") ? "&" : "?") + "w=" + w;
 function dealHtml(plat, it, w, h, src, fit) {
   const P = PLAT[plat], s = Math.max(Math.min(w, h), w * .75),   // a landscape picture shows narrower than its width suggests: bigger marks
@@ -136,6 +161,7 @@ async function dealCards(name) {   // name: xbox, ps, or resend (its items say t
     const b = await browser();
     for (const it of todo) {
       const plat = it.plat === "ps" || it.plat === "xbox" ? it.plat : name;
+      if (!it.hero) it.hero = wideArt(plat, it.key) || "";   // the post's own plain picture (jobs/social.js) uses it too
       const base = plat + "-deal-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + String(it.key).replace(/[^A-Za-z0-9]/g, "").slice(0, 40)
         + (redraw ? "-r" + Date.now().toString(36) : "");   // a new name: the networks and the site's cache may have the old picture
       const pics = {};
