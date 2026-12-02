@@ -85,7 +85,7 @@ ${tall ? head + `<div class="ls">${rows}</div>` + foot : `<div class="side">${he
 </body></html>`;
 }
 
-// one deal: the game's art filling the picture, with the store's logo and the site's address on it (the discount is in the post's text).
+// one deal: the game's art filling the picture, with the store's logo (no name) and the site's address on it (the discount is in the post's text).
 // fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (art of
 // another shape, e.g. a portrait poster on a wide picture, when the game has no art of the right shape)
 const sized = (u, w) => u + (u.includes("?") ? "&" : "?") + "w=" + w;
@@ -102,18 +102,17 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
 .sh{position:absolute;left:0;right:0;pointer-events:none}
 .sh.t{top:0;height:${r(.34)}px;background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,0))}
 .sh.b{bottom:0;height:${r(.3)}px;background:linear-gradient(0deg,rgba(0,0,0,.72),rgba(0,0,0,0))}
-.plat{position:absolute;left:${r(.045)}px;top:${r(.045)}px;display:flex;align-items:center;gap:${r(.016)}px;padding:${r(.014)}px ${r(.026)}px ${r(.014)}px ${r(.016)}px;
-  border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);
-  font:800 ${r(.048)}px/1 Figtree;letter-spacing:.01em;box-shadow:0 8px 26px rgba(0,0,0,.35)}
+.plat{position:absolute;left:${r(.045)}px;top:${r(.045)}px;display:flex;align-items:center;padding:${r(.016)}px;
+  border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);box-shadow:0 8px 26px rgba(0,0,0,.35)}
 .plat img{height:${r(.072)}px;width:auto;display:block}
 .site{position:absolute;left:0;right:0;bottom:${r(.045)}px;display:flex;align-items:center;justify-content:center;gap:${r(.014)}px;
-  font:700 ${r(.046)}px/1 Unbounded;letter-spacing:-.02em;text-shadow:0 2px 14px rgba(0,0,0,.6)}
-.site svg{width:${r(.07)}px;height:${r(.07)}px;filter:drop-shadow(0 4px 12px rgba(0,0,0,.5))}
+  font:700 ${r(.036)}px/1 Unbounded;letter-spacing:-.02em;text-shadow:0 2px 14px rgba(0,0,0,.6)}
+.site svg{width:${r(.055)}px;height:${r(.055)}px;filter:drop-shadow(0 4px 12px rgba(0,0,0,.5))}
 .site i{font-style:normal;color:${P.c1}}
 </style></head><body>
 ${fit === "cover" ? "" : `<div class="bg"></div>`}<img class="art" src="${img}">
 <div class="sh t"></div><div class="sh b"></div>
-<div class="plat"><img src="${LOGO[plat]}" onerror="this.remove()">${P.name}</div>
+<div class="plat"><img src="${LOGO[plat]}" alt="${P.name}" onerror="this.parentNode.remove()"></div>
 <div class="site">${MARK(P.c1, P.c2, P.c3)}<span>game<i>deal</i>track.com</span></div>
 </body></html>`;
 }
@@ -182,7 +181,7 @@ function topFive(plat) {
   const idx = read("weekly/" + plat + "-index.json", { weeks: [] }), wk = (idx.weeks || [])[0];
   if (!wk) return null;
   const games = (read("weekly/" + plat + "-" + wk.week + ".json", { games: [] }).games || [])
-    .filter(g => !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);
+    .filter(g => !g.pc && !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);   // not PC-only games
   return games.length >= 3 ? { wk, games } : null;
 }
 

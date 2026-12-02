@@ -39,7 +39,9 @@ const MIN_MC = Number(env.SOCIAL_MIN_METASCORE || 83);  // …a Metascore of at 
 const MIN_RATINGS = Number(env.SOCIAL_MIN_RATINGS || 2000);   // …and at least this many ratings in the store
 const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 2));   // deals posted a day on each store (Xbox, PlayStation)
 const REPOST_DAYS = 15;   // a game is posted at most once every 15 days on each store
-const MAX_AGE_YEARS = 15; // games released longer ago than this aren't posted: old catalog titles draw little interest
+const MAX_AGE_YEARS = 10; // games released longer ago than this aren't posted: old catalog titles draw little interest
+// a recent game (released at most this many years ago) among the week's top 5 deals is posted from a smaller discount
+const TOP_MIN_PCT = Number(env.SOCIAL_TOP_MIN_PCT || 50), TOP_MAX_AGE_YEARS = 2;
 const PIN_API = env.PINTEREST_API || "https://api.pinterest.com";   // Trial apps can be pointed at https://api-sandbox.pinterest.com
 const X_DAILY_CAP = Number(env.X_DAILY_CAP || 15);      // X bills every post: a cap on the spend
 const PLAT = { xbox: { name: "Xbox", tags: ["Xbox", "XboxDeals", "GameDeals"] }, ps: { name: "PlayStation", tags: ["PlayStation", "PSDeals", "GameDeals"] } };
@@ -161,14 +163,20 @@ function dealPosts(plat) {
   const posted = read("social/" + plat + "-posted.json", {});
   const cutoff = new Date(Date.now() - REPOST_DAYS * 864e5).toISOString().slice(0, 10);
   const oldest = new Date(); oldest.setUTCFullYear(oldest.getUTCFullYear() - MAX_AGE_YEARS); const oldestT = oldest.getTime();
+  const recent = new Date(); recent.setUTCFullYear(recent.getUTCFullYear() - TOP_MAX_AGE_YEARS); const recentT = recent.getTime();
+  const top = weekTop(plat), topIds = new Set(top.map(g => String(g.id))), topKeys = new Set(top.map(g => gameKey(g.title)));
   const games = (read(plat + "_sales.json", { games: [] }).games || []).filter(g => {
     const price = Number(g.price) || 0, msrp = Number(g.msrp) || 0;
     if (!g.productId || !g.title || !(price > 0) || !(msrp > price) || ADDON_TITLE.test(g.title)) return false;
+    if (g.pc) return false;   // PC-only games (Xbox's Windows-only titles) aren't console deals
     if (g.saleEnds && Date.parse(g.saleEnds) <= Date.now() + 6 * 3600e3) return false;   // not one about to end
     if ((posted[g.productId] || "") > cutoff || (posted["t:" + gameKey(g.title)] || "") > cutoff) return false;
-    if ((1 - price / msrp) * 100 < MIN_PCT) return false;
+    const pct = (1 - price / msrp) * 100;
+    if (pct < Math.min(MIN_PCT, TOP_MIN_PCT)) return false;
     g.rev = reviewsOf(plat, g.productId);
     if (g.rev.rel && g.rev.rel < oldestT) return false;   // an unknown release date doesn't rule a game out
+    // below the usual discount: only a game in the week's top 5 released in the last 2 years (a known date)
+    if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
     return g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS;
   }).sort((a, b) => b.rev.mc - a.rev.mc || b.rev.rc - a.rev.rc);
   const seen = new Set(), picked = [];
@@ -186,14 +194,20 @@ function dealPosts(plat) {
   };
 }
 
+// the week's 5 best deals still on sale, as the weekly roundup posts them (and jobs/social-card.js draws them)
+function weekTop(plat) {
+  const idx = read("weekly/" + plat + "-index.json", { weeks: [] }), wk = (idx.weeks || [])[0];
+  if (!wk) return [];
+  const games = (read("weekly/" + plat + "-" + wk.week + ".json", { games: [] }).games || [])
+    .filter(g => !g.pc && !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);
+  return Object.assign(games, { wk });
+}
 function weeklyPosts() {
   // a manual run (SOCIAL_NOW) is remembered apart ("m:<plat>"), so a test during the week doesn't stop Sunday's post
   const posted = read("social/weekly-posted.json", {}), posts = [], mark = plat => (env.SOCIAL_NOW === "1" ? "m:" : "") + plat;
   for (const plat of ["xbox", "ps"]) {
-    const idx = read("weekly/" + plat + "-index.json", { weeks: [] }), wk = (idx.weeks || [])[0];
+    const top = weekTop(plat), wk = top.wk;
     if (!wk || (posted[mark(plat)] === wk.week && env.SOCIAL_FORCE !== "1")) continue;   // SOCIAL_FORCE=1: post again (a manual test)
-    const week = read("weekly/" + plat + "-" + wk.week + ".json", { games: [] });
-    const top = (week.games || []).filter(g => !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);
     if (top.length < 3) continue;
     posts.push({ key: plat, week: wk.week, title: "This week's best " + PLAT[plat].name + " deals",
       head: "🎮 This week's best " + PLAT[plat].name + " deals\n",   // a blank line before the list
