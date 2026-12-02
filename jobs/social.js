@@ -173,7 +173,15 @@ function dealPosts(plat) {
   const oldest = new Date(); oldest.setUTCFullYear(oldest.getUTCFullYear() - MAX_AGE_YEARS); const oldestT = oldest.getTime();
   const recent = new Date(); recent.setUTCFullYear(recent.getUTCFullYear() - TOP_MAX_AGE_YEARS); const recentT = recent.getTime();
   const top = weekTop(plat), topIds = new Set(top.map(g => String(g.id))), topKeys = new Set(top.map(g => gameKey(g.title)));
-  const games = (read(plat + "_sales.json", { games: [] }).games || []).filter(g => {
+  const sales = read(plat + "_sales.json", { games: [] }).games || [];
+  // a game's editions on sale, with their release dates: a later edition ("Fallout 4: Game of the Year Edition", 2017)
+  // has its own store date, younger than the game (2015)
+  const relsOf = {};
+  sales.forEach(g => { const t = Date.parse(g.released || g.releaseDate), k = gameKey(g.title || "");
+    if (k && t && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) (relsOf[k] = relsOf[k] || []).push(t); });
+  // the earliest edition within 5 years of this one: a remake of the same name ("Dead Space", 2023 and 2008) is its own game
+  const firstRel = (k, t) => (relsOf[k] || []).reduce((m, x) => x < m && t - x < 5 * 365.25 * 864e5 ? x : m, t);
+  const games = sales.filter(g => {
     const price = Number(g.price) || 0, msrp = Number(g.msrp) || 0;
     if (!g.productId || !g.title || !(price > 0) || !(msrp > price) || ADDON_TITLE.test(g.title)) return false;
     if (g.pc) return false;   // PC-only games (Xbox's Windows-only titles) aren't console deals
@@ -182,6 +190,9 @@ function dealPosts(plat) {
     const pct = (1 - price / msrp) * 100;
     if (pct < Math.min(MIN_PCT, TOP_MIN_PCT)) return false;
     g.rev = reviewsOf(plat, g.productId);
+    const own = Date.parse(g.released || g.releaseDate);   // the store's date, when the game page has none
+    if (!g.rev.rel && own && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) g.rev.rel = own;
+    if (g.rev.rel) g.rev.rel = firstRel(gameKey(g.title), g.rev.rel);
     if (g.rev.rel && g.rev.rel < oldestT) return false;   // an unknown release date doesn't rule a game out
     // below the usual discount: only a game in the week's top 5 released in the last 2 years (a known date)
     if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
