@@ -39,7 +39,10 @@ const MIN_MC = Number(env.SOCIAL_MIN_METASCORE || 83);  // …a Metascore of at 
 const MIN_RATINGS = Number(env.SOCIAL_MIN_RATINGS || 2000);   // …and at least this many ratings in the store
 const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 2));   // deals posted a day on each store (Xbox, PlayStation)
 const REPOST_DAYS = 15;   // a game is posted at most once every 15 days on each store
-const MAX_AGE_YEARS = 15; // games released longer ago than this aren't posted: old catalog titles draw little interest
+const MAX_AGE_YEARS = 10; // games released longer ago than this aren't posted: old catalog titles draw little interest…
+const POPULAR_MAX_AGE_YEARS = 15, POPULAR_RATINGS = 10000;   // …unless they're popular: this many store ratings, up to this old
+// a recent game (released at most this many years ago) among the week's top 5 deals is posted from a smaller discount
+const TOP_MIN_PCT = Number(env.SOCIAL_TOP_MIN_PCT || 50), TOP_MAX_AGE_YEARS = 2;
 const PIN_API = env.PINTEREST_API || "https://api.pinterest.com";   // Trial apps can be pointed at https://api-sandbox.pinterest.com
 const X_DAILY_CAP = Number(env.X_DAILY_CAP || 15);      // X bills every post: a cap on the spend
 const PLAT = { xbox: { name: "Xbox", tags: ["Xbox", "XboxDeals", "GameDeals"] }, ps: { name: "PlayStation", tags: ["PlayStation", "PSDeals", "GameDeals"] } };
@@ -139,7 +142,12 @@ function reviewsOf(plat, id) {
 // ---------- what to post ----------
 
 const gameKey = t => String(t).toLowerCase().replace(/[™®©]/g, "").replace(/\b(standard|deluxe|ultimate|premium|gold|complete|definitive|digital|special|game of the year|goty|enhanced|anniversary|cross-gen)\b( edition| bundle)?/g, " ")
-  .replace(/\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  .replace(/\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b/g, " ")
+  .replace(/\b(for )?(xbox series x\|s|xbox series x|xbox one|ps4|ps5)( version)?\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+// how far an edition is from the game's normal one: 0 the normal one, 1 one for an older console only ("STAR WARS
+// Jedi: Survivor Xbox One"), 2 a bigger or special edition ("Ultimate Edition", "Deluxe + Vergil", an upgrade or bundle)
+const editionRank = t => /\b(edition|bundle|deluxe|ultimate|premium|gold|complete|definitive|goty|game of the year|upgrade|season pass)\b|\+/i.test(t) ? 2
+  : /\b(xbox one|ps4)\b/i.test(t) && !/series x|ps5/i.test(t) ? 1 : 0;
 const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
 // a deal's text: "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." (the link follows it in the post)
 const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (" + pct + "% off)." +
@@ -151,6 +159,14 @@ function dealPost(plat, g) {
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, ends: g.saleEnds || "",
     deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "" } };   // for its pictures (jobs/social-card.js deals)
 }
+// a deal's place in line: its Metascore, discount and popularity (store ratings, on a log scale: 2,000 counts 0,
+// 200,000 or more counts fully), each from 0 to 1, weighted. Metascore alone put a sale's dozens of 90+ games ahead of
+// well-known games a little lower, and those never got a slot before the sale ended.
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const rank = g => {
+  const pct = (1 - g.price / g.msrp) * 100;
+  return .45 * clamp01((g.rev.mc - 80) / 15) + .25 * clamp01((pct - 50) / 45) + .3 * clamp01((Math.log10(g.rev.rc || 1) - Math.log10(2000)) / 2);
+};
 function dealPosts(plat) {
   // the queue holds at most a day's posts per store: the room left is what this run picks (a game it doesn't pick
   // isn't remembered, so a later run can still post it)
@@ -160,23 +176,44 @@ function dealPosts(plat) {
   console.log("Social " + plat + ": " + waiting + " waiting in the queue, room for " + room + " (" + DAILY + " a day)");
   const posted = read("social/" + plat + "-posted.json", {});
   const cutoff = new Date(Date.now() - REPOST_DAYS * 864e5).toISOString().slice(0, 10);
-  const oldest = new Date(); oldest.setUTCFullYear(oldest.getUTCFullYear() - MAX_AGE_YEARS); const oldestT = oldest.getTime();
-  const games = (read(plat + "_sales.json", { games: [] }).games || []).filter(g => {
+  const yearsAgo = n => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - n); return d.getTime(); };
+  const oldestT = yearsAgo(MAX_AGE_YEARS), oldestPopularT = yearsAgo(POPULAR_MAX_AGE_YEARS);
+  const recent = new Date(); recent.setUTCFullYear(recent.getUTCFullYear() - TOP_MAX_AGE_YEARS); const recentT = recent.getTime();
+  const top = weekTop(plat), topIds = new Set(top.map(g => String(g.id))), topKeys = new Set(top.map(g => gameKey(g.title)));
+  const sales = read(plat + "_sales.json", { games: [] }).games || [];
+  // a game's editions on sale, with their release dates: a later edition ("Fallout 4: Game of the Year Edition", 2017)
+  // has its own store date, younger than the game (2015)
+  const relsOf = {};
+  sales.forEach(g => { const t = Date.parse(g.released || g.releaseDate), k = gameKey(g.title || "");
+    if (k && t && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) (relsOf[k] = relsOf[k] || []).push(t); });
+  // the earliest edition within 5 years of this one: a remake of the same name ("Dead Space", 2023 and 2008) is its own game
+  const firstRel = (k, t) => (relsOf[k] || []).reduce((m, x) => x < m && t - x < 5 * 365.25 * 864e5 ? x : m, t);
+  const games = sales.filter(g => {
     const price = Number(g.price) || 0, msrp = Number(g.msrp) || 0;
     if (!g.productId || !g.title || !(price > 0) || !(msrp > price) || ADDON_TITLE.test(g.title)) return false;
+    if (g.pc) return false;   // PC-only games (Xbox's Windows-only titles) aren't console deals
     if (g.saleEnds && Date.parse(g.saleEnds) <= Date.now() + 6 * 3600e3) return false;   // not one about to end
     if ((posted[g.productId] || "") > cutoff || (posted["t:" + gameKey(g.title)] || "") > cutoff) return false;
-    if ((1 - price / msrp) * 100 < MIN_PCT) return false;
+    const pct = (1 - price / msrp) * 100;
+    if (pct < Math.min(MIN_PCT, TOP_MIN_PCT)) return false;
     g.rev = reviewsOf(plat, g.productId);
-    if (g.rev.rel && g.rev.rel < oldestT) return false;   // an unknown release date doesn't rule a game out
+    const own = Date.parse(g.released || g.releaseDate);   // the store's date, when the game page has none
+    if (!g.rev.rel && own && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) g.rev.rel = own;
+    if (g.rev.rel) g.rev.rel = firstRel(gameKey(g.title), g.rev.rel);
+    // an unknown release date doesn't rule a game out
+    if (g.rev.rel && g.rev.rel < (g.rev.rc >= POPULAR_RATINGS ? oldestPopularT : oldestT)) return false;
+    // below the usual discount: only a game in the week's top 5 released in the last 2 years (a known date)
+    if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
     return g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS;
-  }).sort((a, b) => b.rev.mc - a.rev.mc || b.rev.rc - a.rev.rc);
-  const seen = new Set(), picked = [];
-  for (const g of games) {   // one edition per game
+  }).sort((a, b) => rank(b) - rank(a) || b.rev.mc - a.rev.mc);
+  // one edition per game, in the order of its best edition, posting the normal edition when it's on sale and passes
+  // (else the cheapest other one): people look for "Red Dead Redemption 2", not its Ultimate Edition
+  const byKey = new Map();
+  games.forEach(g => { const k = gameKey(g.title); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(g); });
+  const picked = [];
+  for (const eds of byKey.values()) {
     if (picked.length >= room) break;
-    const k = gameKey(g.title);
-    if (seen.has(k)) continue;
-    seen.add(k); picked.push(g);
+    picked.push(eds.slice().sort((a, b) => editionRank(a.title) - editionRank(b.title) || a.msrp - b.msrp)[0]);
   }
   return {
     posts: picked.map(g => dealPost(plat, g)),
@@ -186,14 +223,20 @@ function dealPosts(plat) {
   };
 }
 
+// the week's 5 best deals still on sale, as the weekly roundup posts them (and jobs/social-card.js draws them)
+function weekTop(plat) {
+  const idx = read("weekly/" + plat + "-index.json", { weeks: [] }), wk = (idx.weeks || [])[0];
+  if (!wk) return [];
+  const games = (read("weekly/" + plat + "-" + wk.week + ".json", { games: [] }).games || [])
+    .filter(g => !g.pc && !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);
+  return Object.assign(games, { wk });
+}
 function weeklyPosts() {
   // a manual run (SOCIAL_NOW) is remembered apart ("m:<plat>"), so a test during the week doesn't stop Sunday's post
   const posted = read("social/weekly-posted.json", {}), posts = [], mark = plat => (env.SOCIAL_NOW === "1" ? "m:" : "") + plat;
   for (const plat of ["xbox", "ps"]) {
-    const idx = read("weekly/" + plat + "-index.json", { weeks: [] }), wk = (idx.weeks || [])[0];
+    const top = weekTop(plat), wk = top.wk;
     if (!wk || (posted[mark(plat)] === wk.week && env.SOCIAL_FORCE !== "1")) continue;   // SOCIAL_FORCE=1: post again (a manual test)
-    const week = read("weekly/" + plat + "-" + wk.week + ".json", { games: [] });
-    const top = (week.games || []).filter(g => !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);
     if (top.length < 3) continue;
     posts.push({ key: plat, week: wk.week, title: "This week's best " + PLAT[plat].name + " deals",
       head: "🎮 This week's best " + PLAT[plat].name + " deals\n",   // a blank line before the list

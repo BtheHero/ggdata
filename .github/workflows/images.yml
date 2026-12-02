@@ -15,7 +15,7 @@ permissions:
 jobs:
   images:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -42,6 +42,8 @@ jobs:
       - name: Upload the copies
         run: |
           [ -d out ] || exit 0
+          # a run makes tens of thousands of small files: ten at a time (the tool's default) takes over an hour
+          aws configure set default.s3.max_concurrent_requests 64
           for i in 1 2 3; do
             aws s3 cp out "s3://$IMG_BUCKET" --recursive --endpoint-url "$R2" --only-show-errors --content-type image/webp --cache-control "public, max-age=31536000, immutable" && break
             [ $i = 3 ] && exit 1; echo "Upload failed, trying again"; sleep $((30 * i))
