@@ -58,7 +58,9 @@ const fullImg = u => !u ? "" : /^https?:/.test(u) ? u : u[0] === "~" ? "https://
   : "https://store-images.s-microsoft.com/image/" + u;
 // a JPEG of the game's art at a size every network takes (Instagram needs a JPEG; Bluesky needs it under 1 MB)
 const jpeg = (u, w) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) + "&w=" + w + "&h=" + w + "&fit=contain&cbg=000000&output=jpg&q=85" : "";
-// the game's 16:9 hero art (the game page's banner), from the media files (jobs/media.js); "" when it has none
+// the game's 16:9 art: its hero art (the game page's banner), else its first screenshot, from the media files
+// (jobs/media.js); "" when it has neither. jobs/social-card.js looks it up again when it draws (the media job may have
+// found it since the deal was queued)
 const SHARDS = 64, mediaCache = {};
 const shardOf = id => { let h = 0; const s = String(id).toUpperCase(); for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) >>> 0; return h % SHARDS; };
 // a data file: from data/ when this workflow downloaded it, else fetched on its own (outside data/, so it isn't uploaded again)
@@ -85,6 +87,7 @@ function heroOf(plat, id) {
     const e = mediaCache[f][k] || mediaCache[f][String(k).toUpperCase()];
     if (e && e.h) return fullImg(e.h);
   }
+  for (const k of ids) { const m = mediaCache["media/" + plat + "-" + shardOf(k) + ".json"], e = m[k] || m[String(k).toUpperCase()]; if (e && e.s && e.s[0]) return fullImg(e.s[0]); }
   return "";
 }
 const wide = (u, w) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) + "&w=" + w + "&h=" + Math.round(w * 9 / 16) + "&fit=cover&output=jpg&q=85" : "";
