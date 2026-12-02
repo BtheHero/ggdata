@@ -765,6 +765,7 @@ function gamePagesFor_(pre) {
     const made = {};   // edition pages made here: id -> [the game's id, its other editions' rows]
     const ep = psCache.eprice || {}, art = g => String(g.q || g.i || "").replace("https://image.api.playstation.com/vulcan/ap/rnd/", "~");
     const NOT_ED = /\b(upgrade|add-?ons?|season pass|expansion|dlc|soundtrack|currency|points|coins|virtual)\b/i;
+    const PS_PLUS_COPY = /[(\[]\s*(playstation|ps)\s*plus\s*[)\]]\s*$/i;
     Object.keys(games).forEach(id => {
       const g = games[id];
       if (!g.pe) return;
@@ -776,6 +777,9 @@ function gamePagesFor_(pre) {
         // (nor a demo or trial, or a $0 product on a paid game's page: "Free Access", "Friend's Pass", "Free Starter Pack".
         // They read "Free" next to the game's price, as if the game were free)
         if (PS_DEMO.test(e[3]) || (e[1] === 0 && g.m > 0)) return;
+        // (nor the copy PS Plus members play from its catalog, "Ghost of Tsushima DIRECTOR'S CUT (PlayStation Plus)": not an
+        // edition anyone buys, though Sony gives it the game's full price)
+        if (PS_PLUS_COPY.test(psName_(e[3]))) return;
         // the edition the page shows: the one its price is for (pp), else the one with its price
         if (g.pp ? pid === g.pp : !shown.done && e[0] === g.pr && e[1] === g.m) { shown.done = true; return; }
         const was = games[pid], main = !!(was && was.a === id);
