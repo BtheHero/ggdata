@@ -39,7 +39,8 @@ const MIN_MC = Number(env.SOCIAL_MIN_METASCORE || 83);  // …a Metascore of at 
 const MIN_RATINGS = Number(env.SOCIAL_MIN_RATINGS || 2000);   // …and at least this many ratings in the store
 const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 2));   // deals posted a day on each store (Xbox, PlayStation)
 const REPOST_DAYS = 15;   // a game is posted at most once every 15 days on each store
-const MAX_AGE_YEARS = 10; // games released longer ago than this aren't posted: old catalog titles draw little interest
+const MAX_AGE_YEARS = 10; // games released longer ago than this aren't posted: old catalog titles draw little interest…
+const POPULAR_MAX_AGE_YEARS = 15, POPULAR_RATINGS = 10000;   // …unless they're popular: this many store ratings, up to this old
 // a recent game (released at most this many years ago) among the week's top 5 deals is posted from a smaller discount
 const TOP_MIN_PCT = Number(env.SOCIAL_TOP_MIN_PCT || 50), TOP_MAX_AGE_YEARS = 2;
 const PIN_API = env.PINTEREST_API || "https://api.pinterest.com";   // Trial apps can be pointed at https://api-sandbox.pinterest.com
@@ -175,7 +176,8 @@ function dealPosts(plat) {
   console.log("Social " + plat + ": " + waiting + " waiting in the queue, room for " + room + " (" + DAILY + " a day)");
   const posted = read("social/" + plat + "-posted.json", {});
   const cutoff = new Date(Date.now() - REPOST_DAYS * 864e5).toISOString().slice(0, 10);
-  const oldest = new Date(); oldest.setUTCFullYear(oldest.getUTCFullYear() - MAX_AGE_YEARS); const oldestT = oldest.getTime();
+  const yearsAgo = n => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - n); return d.getTime(); };
+  const oldestT = yearsAgo(MAX_AGE_YEARS), oldestPopularT = yearsAgo(POPULAR_MAX_AGE_YEARS);
   const recent = new Date(); recent.setUTCFullYear(recent.getUTCFullYear() - TOP_MAX_AGE_YEARS); const recentT = recent.getTime();
   const top = weekTop(plat), topIds = new Set(top.map(g => String(g.id))), topKeys = new Set(top.map(g => gameKey(g.title)));
   const sales = read(plat + "_sales.json", { games: [] }).games || [];
@@ -198,7 +200,8 @@ function dealPosts(plat) {
     const own = Date.parse(g.released || g.releaseDate);   // the store's date, when the game page has none
     if (!g.rev.rel && own && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) g.rev.rel = own;
     if (g.rev.rel) g.rev.rel = firstRel(gameKey(g.title), g.rev.rel);
-    if (g.rev.rel && g.rev.rel < oldestT) return false;   // an unknown release date doesn't rule a game out
+    // an unknown release date doesn't rule a game out
+    if (g.rev.rel && g.rev.rel < (g.rev.rc >= POPULAR_RATINGS ? oldestPopularT : oldestT)) return false;
     // below the usual discount: only a game in the week's top 5 released in the last 2 years (a known date)
     if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
     return g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS;
