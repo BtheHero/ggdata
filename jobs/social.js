@@ -153,6 +153,14 @@ function dealPost(plat, g) {
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, ends: g.saleEnds || "",
     deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "" } };   // for its pictures (jobs/social-card.js deals)
 }
+// a deal's place in line: its Metascore, discount and popularity (store ratings, on a log scale: 2,000 counts 0,
+// 200,000 or more counts fully), each from 0 to 1, weighted. Metascore alone put a sale's dozens of 90+ games ahead of
+// well-known games a little lower, and those never got a slot before the sale ended.
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const rank = g => {
+  const pct = (1 - g.price / g.msrp) * 100;
+  return .45 * clamp01((g.rev.mc - 80) / 15) + .25 * clamp01((pct - 50) / 45) + .3 * clamp01((Math.log10(g.rev.rc || 1) - Math.log10(2000)) / 2);
+};
 function dealPosts(plat) {
   // the queue holds at most a day's posts per store: the room left is what this run picks (a game it doesn't pick
   // isn't remembered, so a later run can still post it)
@@ -178,7 +186,7 @@ function dealPosts(plat) {
     // below the usual discount: only a game in the week's top 5 released in the last 2 years (a known date)
     if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
     return g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS;
-  }).sort((a, b) => b.rev.mc - a.rev.mc || b.rev.rc - a.rev.rc);
+  }).sort((a, b) => rank(b) - rank(a) || b.rev.mc - a.rev.mc);
   const seen = new Set(), picked = [];
   for (const g of games) {   // one edition per game
     if (picked.length >= room) break;
