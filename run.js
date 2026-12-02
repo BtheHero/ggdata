@@ -386,4 +386,10 @@ const jobs = {
 
 if (!jobs[job]) { console.log("Unknown job: " + job + ". Jobs: " + Object.keys(jobs).join(", ")); process.exit(2); }
 jobs[job]();
+// the number of deals the home pages show, counted as the deals page counts (jobs/dealcounts.js), after every job that
+// changes a store's deals or its regions' prices
+const COUNTS = { xbox: ["xbox", __XBOX.REGIONS], ps: ["ps", __XBOX.PS_REGIONS], psmorning: ["ps", __XBOX.PS_REGIONS],
+                 psends: ["ps", __XBOX.PS_REGIONS], psregions: ["ps", __XBOX.PS_REGIONS] }[job];
+if (COUNTS) try { require("./jobs/dealcounts").writeDealCounts(rt.DATA_DIR, COUNTS[0], Object.keys(COUNTS[1] || {})); }
+  catch (e) { console.log("Deal counts failed: " + e.message); }
 console.log("Finished " + job + ": " + rt.stats.requests + " requests, " + secs());
