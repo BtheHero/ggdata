@@ -141,7 +141,12 @@ function reviewsOf(plat, id) {
 // ---------- what to post ----------
 
 const gameKey = t => String(t).toLowerCase().replace(/[™®©]/g, "").replace(/\b(standard|deluxe|ultimate|premium|gold|complete|definitive|digital|special|game of the year|goty|enhanced|anniversary|cross-gen)\b( edition| bundle)?/g, " ")
-  .replace(/\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  .replace(/\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b/g, " ")
+  .replace(/\b(for )?(xbox series x\|s|xbox series x|xbox one|ps4|ps5)( version)?\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+// how far an edition is from the game's normal one: 0 the normal one, 1 one for an older console only ("STAR WARS
+// Jedi: Survivor Xbox One"), 2 a bigger or special edition ("Ultimate Edition", "Deluxe + Vergil", an upgrade or bundle)
+const editionRank = t => /\b(edition|bundle|deluxe|ultimate|premium|gold|complete|definitive|goty|game of the year|upgrade|season pass)\b|\+/i.test(t) ? 2
+  : /\b(xbox one|ps4)\b/i.test(t) && !/series x|ps5/i.test(t) ? 1 : 0;
 const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
 // a deal's text: "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." (the link follows it in the post)
 const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (" + pct + "% off)." +
@@ -198,12 +203,14 @@ function dealPosts(plat) {
     if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
     return g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS;
   }).sort((a, b) => rank(b) - rank(a) || b.rev.mc - a.rev.mc);
-  const seen = new Set(), picked = [];
-  for (const g of games) {   // one edition per game
+  // one edition per game, in the order of its best edition, posting the normal edition when it's on sale and passes
+  // (else the cheapest other one): people look for "Red Dead Redemption 2", not its Ultimate Edition
+  const byKey = new Map();
+  games.forEach(g => { const k = gameKey(g.title); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(g); });
+  const picked = [];
+  for (const eds of byKey.values()) {
     if (picked.length >= room) break;
-    const k = gameKey(g.title);
-    if (seen.has(k)) continue;
-    seen.add(k); picked.push(g);
+    picked.push(eds.slice().sort((a, b) => editionRank(a.title) - editionRank(b.title) || a.msrp - b.msrp)[0]);
   }
   return {
     posts: picked.map(g => dealPost(plat, g)),
