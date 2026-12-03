@@ -71,9 +71,10 @@ async function cfTranslate(en, lang) {
   }
   const c = j.result.choices && j.result.choices[0], neurons = (j.result.usage && j.result.usage.neurons) || 0;
   let text = String((c && c.message && c.message.content) || "").trim();
-  // an answer cut off, or not in the language (the English back, or mostly Latin letters)
+  // an answer cut off, or not in the language (the English back). (A good one can have more Latin letters than its own
+  // script's: one character is a word, and titles, names and quoted reviews stay in English.)
   const letters = (text.match(/\p{L}/gu) || []).length, own = (text.match(CJK[lang]) || []).length;
-  if (!c || c.finish_reason !== "stop" || !text || D.sameText(text, en) || own < letters * 0.3) text = "";
+  if (!c || c.finish_reason !== "stop" || !text || D.sameText(text, en) || own < letters * 0.1) text = "";
   return { text, neurons };
 }
 async function cloudflare(workDir) {
