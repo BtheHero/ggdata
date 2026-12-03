@@ -6,9 +6,11 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `runtime/appsscript.js`: stand-ins for the Apps Script services (web requests, files, settings)
 - `jobs/media.js`: screenshots, trailers, key art and genres of every game (links only)
 - `jobs/descriptions.js`: every game's store description in the site's other languages (`desc/<xbox|ps>-<lang>-<n>.json`), from each
-  store in that language, else machine-translated: with GitHub Models, free (the workflow's own token with `models: read`; `GH_MODEL`,
-  `GH_MAX` requests a run, within the free tier's ~150 a day), or with the Claude API instead when the repository secret
-  `ANTHROPIC_API_KEY` is set (Message Batches; `TRANSLATE_MODEL`, `MT_MAX` games a run). `node run.js desc`, in the Media workflow
+  store in that language. `node run.js desc`, in the Media workflow
+- `jobs/translate.js` and `tools/argos.py`: machine translation of the descriptions no store has in a language, free: Argos
+  Translate (open source, run in the Translate workflow) for es pt fr de it pl tr ru, Cloudflare Workers AI (Gemma, within the
+  free daily allowance; secret `CF_AI_TOKEN`, a token with Workers AI: Read) for ja ko zh. Saved as `[text, 1]`; a store's own
+  text replaces it. The Translate workflow, after each Media run
 - `jobs/dealcounts.js`: how many game deals the site's deals page lists in each region (`<xbox|ps>_dealcounts.json`), counted
   as that page counts them and with when they end, so the home pages show the same number without loading the deals list.
   Written after every job that changes a store's deals or its regions' prices

@@ -1,0 +1,130 @@
+# Machine translation of the game descriptions the stores have no text for (jobs/translate.js), free: Argos Translate
+# (open source, run on these machines) for es pt fr de it pl tr ru, Cloudflare Workers AI for ja ko zh within the free
+# daily allowance. After each Media run, which asks the stores first (jobs/descriptions.js).
+# Secret: CF_AI_TOKEN, a Cloudflare API token with the Workers AI: Read permission (without it, ja ko zh wait).
+name: Translate
+on:
+  workflow_run:
+    workflows: [Media]
+    types: [completed]
+  workflow_dispatch:
+concurrency:
+  group: translate
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: auto
+  R2: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+jobs:
+  todo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download the descriptions
+        run: aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "desc/*" --include "xbox_games_*" --include "ps_games_*"
+      - name: What each language needs
+        run: node jobs/translate.js todo data mt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: todo
+          path: mt/
+          retention-days: 2
+
+  argos:
+    needs: todo
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [es, pt, fr, de, it, pl, tr, ru]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: todo
+          path: mt
+      - name: Keep the model between runs
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.local/share/argos-translate
+            ~/.local/cache/argos-translate
+          key: argos-${{ matrix.lang }}-1
+      - name: Install Argos Translate
+        # (PyTorch's small CPU-only build first: the default one brings GPU libraries this machine has no use for)
+        run: |
+          pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet argostranslate==1.11.0
+      - name: Translate
+        run: python3 tools/argos.py ${{ matrix.lang }} mt/todo-${{ matrix.lang }}.json mt/done-${{ matrix.lang }}.json 290
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: done-${{ matrix.lang }}
+          path: mt/done-${{ matrix.lang }}.json
+          retention-days: 2
+
+  cloudflare:
+    needs: todo
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: todo
+          path: mt
+      - name: Translate
+        env:
+          CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+        run: node jobs/translate.js cloudflare mt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: done-cf
+          path: mt/done-*.json
+          retention-days: 2
+
+  merge:
+    needs: [todo, argos, cloudflare]
+    if: always() && needs.todo.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: media-files   # the Media job writes the same files
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # (downloaded again: the files may have changed during the hours of translating)
+      - name: Download the descriptions
+        run: aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "desc/*" --include "xbox_games_*" --include "ps_games_*" --include "_props.json"
+      - name: Note what was downloaded
+        run: node tools/upload.js snapshot
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: done-*
+          path: mt
+          merge-multiple: true
+      - name: Save the translations
+        run: node jobs/translate.js merge data mt
+      - name: Upload the files
+        run: node tools/upload.js push   # only the files this job changed
