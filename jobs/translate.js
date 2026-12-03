@@ -108,6 +108,7 @@ async function cloudflare(workDir) {
 // ---------- into the desc files ----------
 function merge(dataDir, workDir) {
   const dir = path.join(dataDir, "desc"), games = {};
+  let saved = 0;
   PLATS.forEach(plat => { games[plat] = D.english(dataDir, plat); });
   D.LANGS.forEach(lang => {
     const done = D.readJson(path.join(workDir, `done-${lang}.json`), []);
@@ -124,7 +125,10 @@ function merge(dataDir, workDir) {
       D.saveLang(dir, plat, lang, loc);
     });
     console.log(`${lang}: ${n} of ${done.length} translations saved`);
+    saved += n;
   });
+  // for the workflow: the game pages are made again only when something changed
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `saved=${saved}\n`);
 }
 
 module.exports = { todo, cloudflare, merge };
