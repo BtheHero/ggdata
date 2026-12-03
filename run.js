@@ -233,6 +233,15 @@ function buildPsCompare() {
   try { updateRegionHistory("ps", games, currency); } catch (e) { console.log("Regional history failed: " + e.message); }
 }
 
+// Where PlayStation's game lists are (ps_catalog.json, ps_sales.json, ps_home.json): the copies seed.js makes from the
+// site's old data service (SRC_DIR) when it still answers, otherwise the ones the PlayStation job keeps in data/. That
+// service began sending a web page instead of the lists, and media and scores skipped PlayStation for days without failing.
+function psListDir_() {
+  const src = path.resolve(process.env.SRC_DIR || "src");
+  try { if ((JSON.parse(fs.readFileSync(path.join(src, "ps_catalog.json"), "utf8")).games || []).length) return src; } catch (e) {}
+  console.log("PlayStation game lists: using data/ (" + src + " has none)");
+  return rt.DATA_DIR;
+}
 const jobs = {
   // PlayStation: deals, home page, history (exportPlayStation_), the full game list, then every other region
   ps() {
@@ -315,7 +324,7 @@ const jobs = {
   // Metacritic scores of both stores' visible games (fillScores in gs/xbox.gs): scores.json and ps_scores.json.
   // PlayStation's game lists come from the site's data service (seed.js copies them to SRC_DIR).
   scores() {
-    const src = path.resolve(process.env.SRC_DIR || "src"), dataDir = rt.DATA_DIR;
+    const src = psListDir_(), dataDir = rt.DATA_DIR;
     const read = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return null; } };
     const psFiles = { PS_HOME_FILE_ID: "ps_home.json", PS_JSON_FILE_ID: "ps_sales.json", PS_CATALOG_FILE_ID: "ps_catalog.json" };
     const own = global.psReadJson_;
@@ -366,7 +375,7 @@ const jobs = {
     const media = require("./jobs/media");
     media.xboxMedia(rt.DATA_DIR);
     console.log("== Xbox done (" + secs() + ")");
-    media.psMedia(rt.DATA_DIR, process.env.SRC_DIR || "src");
+    media.psMedia(rt.DATA_DIR, psListDir_());
   },
   xbox() {
     exportUS_();
