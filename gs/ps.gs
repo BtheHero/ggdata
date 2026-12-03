@@ -501,6 +501,8 @@ let PS_EPICK = {};
 const PS_DEMO = /\b(demo|trial|beta|playtest)\b/i;
 // names of editions and bundles, not of the game itself
 const PS_EDNAME = /\b(edition|bundle|collection|pack|trilogy|anthology|deluxe|gold|ultimate|premium|complete|definitive)\b/i;
+// a game's multiplayer sold on its own on the game's page (psConceptPrice_)
+const PS_SIDEGAME = /\b(multiplayer|online)\b/i;
 // A store page named after a bundle of the game (Resident Evil 3's is "RACCOON CITY EDITION", which also sells RESIDENT
 // EVIL 3): the game is the one product with another name (demos aside). Returns its product id, or null.
 // Only for a page named "… Edition" (a collection, bundle or pack holds several games), and only when the game has no
@@ -560,11 +562,19 @@ function psConceptPrice_(c, cache) {
     // Speed" on the "DARKNESS ROLLERCOASTER - Ultimate Shooter Edition" page)
     const elsewhere = id => !!(ep[id] && psElsewhere_(c, ep[id][3]));
     const mine0 = ck.length >= 3 && ids.some(named) ? ids.filter(named) : ids, mine1 = mine0.filter(id => !elsewhere(id));
-    const mine = mine1.length ? mine1 : mine0;
+    const pk = norm_(psName_(c && c.name));
+    // (nor the game's multiplayer sold on its own: FINAL FANTASY XV's page sells "FINAL FANTASY XV MULTIPLAYER:
+    // COMRADES", $9.99, next to the ROYAL EDITION, $34.99, and the game showed Comrades' price, in every region too.
+    // Only "multiplayer" and "online": other words after the game's name are often the game's full name, "Shadow
+    // Tactics: Blades of the Shogun" on the "Shadow Tactics" page)
+    const mine2 = mine1.length ? mine1 : mine0;
+    const sideGame = id => { const n = String(ep[id][3]), k = norm_(psName_(n));
+      return k.indexOf(pk) === 0 && k !== pk && PS_SIDEGAME.test(n) && !PS_SIDEGAME.test(c && c.name); };
+    const mine3 = pk.length >= 3 ? mine2.filter(id => !ep[id] || !ep[id][3] || !sideGame(id)) : mine2;
+    const mine = mine3.length ? mine3 : mine2;
     // one paid product named just like the page is the game, and the page's price is its price: the cheapest product
     // can be something sold with it that the name rules below can't tell apart (ELDEN RING's page: "Shadow of the
     // Erdtree Premium Bundle", $49.99; GRIP's: "Garage Bundle Pack 3", $4.99). Free games keep the rules below.
-    const pk = norm_(psName_(c && c.name));
     const plain = free || pk.length < 3 ? [] : mine.filter(id => { const e = ep[id];
       return e && e[0] !== null && e[1] > 0 && e[3] && !PS_DEMO.test(e[3]) && norm_(psName_(e[3])) === pk; });
     if (plain.length === 1) {
