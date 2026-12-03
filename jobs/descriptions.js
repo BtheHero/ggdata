@@ -21,8 +21,12 @@ const SHARDS = 64;
 const LANGS = ["es", "pt", "fr", "de", "it", "pl", "tr", "ru", "ja", "ko", "zh"];
 // Microsoft's catalog: the language asked for (it answers with the closest it has, "neutral" for none)
 const XBOX_LANG = { es: "es-es", pt: "pt-br", fr: "fr-fr", de: "de-de", it: "it-it", pl: "pl-pl", tr: "tr-tr", ru: "ru-ru", ja: "ja-jp", ko: "ko-kr", zh: "zh-cn" };
-// PlayStation's store: the locale (Russian from the Ukrainian store, simplified Chinese from Hong Kong's)
+// PlayStation's store: the locale (Russian from the Ukrainian store, simplified Chinese from Hong Kong's), and the store
+// whose product it asks for. A product id belongs to one store (UP… is the US one's; Spain's is the European EP…), and a
+// store asked about another's product answers "Product not available", so each language asks its own store for the
+// game's edition there: the product id the PlayStation regions job saved in ps_prices_<code>.json (jobs/ps-editions.js).
 const PS_LOCALE = { es: "es-ES", pt: "pt-BR", fr: "fr-FR", de: "de-DE", it: "it-IT", pl: "pl-PL", tr: "tr-TR", ru: "ru-UA", ja: "ja-JP", ko: "ko-KR", zh: "zh-Hans-HK" };
+const PS_STORE = { es: "EU", pt: "BR", fr: "EU", de: "EU", it: "EU", pl: "EU", tr: "TR", ru: "UA", ja: "JP", ko: "KR", zh: "HK" };
 const LANG_NAME = { es: "Spanish (Spain)", pt: "Brazilian Portuguese", fr: "French", de: "German", it: "Italian", pl: "Polish", tr: "Turkish",
   ru: "Russian", ja: "Japanese", ko: "Korean", zh: "Simplified Chinese" };
 const STALE_DAYS = 30;
@@ -106,15 +110,27 @@ function xboxLookup(need, loc, stats) {
   }
 }
 // PlayStation: the store's product data, one product and language a request
-function psLookup(need, loc, stats, budget) {
-  const jobs = [];
-  Object.keys(need).forEach(id => LANGS.forEach(lang => jobs.push([id, lang])));
+// each store's product id of every game it sells ({store code: {game id: product id}})
+function psStoreIds(dataDir) {
+  const out = {};
+  new Set(Object.values(PS_STORE)).forEach(code => {
+    const prices = readJson(path.join(dataDir, `ps_prices_${code}.json`), {}).prices || {}, ids = out[code] = {};
+    Object.keys(prices).forEach(id => { const rid = prices[id] && prices[id][4]; if (/^[A-Z]{2}\d{4}-/.test(String(rid || ""))) ids[id] = rid; });
+  });
+  return out;
+}
+function psLookup(need, loc, stats, budget, storeIds) {
+  const jobs = [], done = {};
+  // (a store that doesn't sell the game has no text for it: that language is done, and machine-translated)
+  Object.keys(need).forEach(id => LANGS.forEach(lang => {
+    const rid = storeIds[PS_STORE[lang]][id];
+    if (rid) jobs.push([id, lang, rid]); else done[id] = (done[id] || 0) + 1;
+  }));
   const todo = jobs.slice(0, budget);
-  const done = {};
   for (let i = 0; i < todo.length; i += 10) {
     const group = todo.slice(i, i + 10);
-    const res = UrlFetchApp.fetchAll(group.map(([id, lang]) => ({ muteHttpExceptions: true,
-      url: PS_GQL + "?operationName=metGetProductById&variables=" + encodeURIComponent(JSON.stringify({ productId: need[id].pid })) +
+    const res = UrlFetchApp.fetchAll(group.map(([id, lang, rid]) => ({ muteHttpExceptions: true,
+      url: PS_GQL + "?operationName=metGetProductById&variables=" + encodeURIComponent(JSON.stringify({ productId: rid })) +
         "&extensions=" + encodeURIComponent(JSON.stringify({ persistedQuery: { version: 1, sha256Hash: PS_PRODUCT_HASH } })),
       headers: { "x-psn-store-locale-override": PS_LOCALE[lang], "content-type": "application/json" } })));
     group.forEach(([id, lang], k) => {
@@ -289,7 +305,7 @@ async function descriptions(dataDir) {
     order.forEach(id => { sorted[id] = need[id]; });
     const stats = { store: 0, failed: 0 };
     if (plat === "xbox") xboxLookup(sorted, loc[plat], stats);
-    else psLookup(sorted, loc[plat], stats, PS_DESC_MAX);
+    else psLookup(sorted, loc[plat], stats, PS_DESC_MAX, psStoreIds(dataDir));
     let seen = 0;
     Object.keys(sorted).forEach(id => { if (sorted[id].seen) { state[id] = [hash(sorted[id].en), today()]; seen++; } });
     fs.writeFileSync(path.join(dir, `${plat}-state.json`), JSON.stringify(state));
