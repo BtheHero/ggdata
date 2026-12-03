@@ -6,7 +6,7 @@
 name: Game pages
 on:
   workflow_run:
-    workflows: [Xbox, PlayStation, Media]
+    workflows: [Xbox, PlayStation, Media, Translate]
     types: [completed]
   workflow_dispatch:
 concurrency:
