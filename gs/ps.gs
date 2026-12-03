@@ -357,6 +357,13 @@ function psBuyCtas_(ctas) {
   const paid = c => Number(c.price.basePriceValue) > 0 || (psPrice_(c.price.basePrice) || 0) > 0;
   return buy.filter(paid).concat(buy.filter(c => !paid(c)));
 }
+// Whether PS Plus members get this product with their subscription (a Game Catalog, monthly game, classic or trial
+// button). Sony marks only the products PS Plus has: Hogwarts Legacy's PS5 Version, not its Digital Deluxe Edition,
+// though the store page (and so the game's own price) says "Extra".
+function psPlusIncluded_(prod) {
+  return ((prod && prod.webctas) || []).some(c => c.price && c.price.isTiedToSubscription &&
+    ((c.price.serviceBranding || []).indexOf("PS_PLUS") >= 0 || /PS_PLUS/.test(c.type || "")));
+}
 function psOffer_(prod) {
   const ctas = ((prod && prod.webctas) || []).filter(c => c.price && c.price.basePriceValue !== undefined);
   const regular = psBuyCtas_(ctas).map(c => c.price);
@@ -389,14 +396,15 @@ function psEditionPrices_(concepts, cache, deadline, max) {
   const ids = [];
   concepts.forEach(c => {
     const p = psConceptIds_(c);
-    if (p.length > 1) p.forEach(id => { const e = cache.eprice[id]; if (!e || e[2] !== today || e[3] === undefined) ids.push(id); });
+    if (p.length > 1) p.forEach(id => { const e = cache.eprice[id]; if (!e || e[2] !== today || e[3] === undefined || e[4] === undefined) ids.push(id); });
   });
   const need = Array.from(new Set(ids)).slice(0, max);
   if (!need.length) return 0;
   const found = psLookup_("productRetrieveForCtasWithPrice", need, deadline);
-  // [price, regular price, day, edition name] (the name tells editions of one game from a franchise page's different games)
-  Object.keys(found).forEach(id => { const o = psOffer_(found[id]), nm = String(found[id].name || "");
-    cache.eprice[id] = o ? [o.price, o.base, today, nm] : [null, null, today, nm]; });
+  // [price, regular price, day, edition name, in PS Plus (1/0)] (the name tells editions of one game from a franchise page's
+  // different games; the last whether PS Plus has this edition: psPlusIncluded_)
+  Object.keys(found).forEach(id => { const o = psOffer_(found[id]), nm = String(found[id].name || ""), plus = psPlusIncluded_(found[id]) ? 1 : 0;
+    cache.eprice[id] = o ? [o.price, o.base, today, nm, plus] : [null, null, today, nm, plus]; });
   console.log("PlayStation edition prices looked up: " + Object.keys(found).length + " of " + need.length);
   return Object.keys(found).length;
 }
@@ -487,7 +495,8 @@ function psFullGames_(list, cache) {
       const p = full[0], pr = p.price || {}, base = psPrice_(pr.basePrice), disc = psPrice_(pr.discountedPrice);
       const price = disc === null || pr.isTiedToSubscription || pr.isExclusive ? base : disc;
       if (price === null) return;
-      cache.eprice[p.id] = [price, base === null ? price : base, today, String(p.name || "")];
+      // (the store page's own list says which products PS Plus has: "Extra" on those only)
+      cache.eprice[p.id] = [price, base === null ? price : base, today, String(p.name || ""), /^(essential|extra|premium)$/i.test(String(pr.upsellText || "").trim()) ? 1 : 0];
       PS_FULLGAME[String(c.id)] = p.id;
       found++;
     });
@@ -730,6 +739,9 @@ function exportPlayStation_(opts) {
     g.subs = psSubs_(g.tiers);
   });
 
+  // release dates of the store pages out around now: the game's own, not an early-access edition's
+  try { psConceptReleases_(byRelease, cache, deadline + 5 * 60 * 1000); } catch (e) { Logger.log("PlayStation release dates failed: " + e.message); }
+
   // 4. Price history: all-time lows and newest discounts
   try { psUpdateHistory_(games, seen); } catch (e) { Logger.log("PlayStation history failed: " + e.message); }
 
@@ -957,6 +969,35 @@ function psConceptHistory_(rows) {
 }
 
 // Home rows in the same shape as xbox_home.json. Cards carry their own store `url`.
+// A store page's release date is its game's (the standard FULL_GAME product's), not the date of the product the store
+// lists first: Attack on Titan 3's page lists its Digital Deluxe Edition first, out 3 days early (Dec 7; the game Dec 10).
+// The page's own list (metGetPricingDataByConceptId) has each product's kind and date. Looked up once a day for the
+// pages with several products out within about a month of today (the home page's upcoming and recent rows), kept in
+// cache.crel {store page id: [date, day looked up]}.
+function psConceptReleases_(concepts, cache, deadline) {
+  const crel = cache.crel = cache.crel || {}, now = Date.now(), today = psDay_(now), MONTH = 35 * 864e5;
+  Object.keys(crel).forEach(id => { const t = Date.parse(crel[id][0]); if (!(t > now - 2 * MONTH)) delete crel[id]; });
+  const first = c => { const id = c.products && c.products[0] && c.products[0].id, d = id && cache.details[id]; return (d && Date.parse(d.rel)) || 0; };
+  const need = concepts.filter(c => c && c.id && psConceptIds_(c).length > 1 && Math.abs(first(c) - now) < MONTH &&
+    !(crel[c.id] && crel[c.id][1] === today)).map(c => String(c.id)).filter((id, i, a) => a.indexOf(id) === i);
+  let found = 0;
+  for (let i = 0; i < need.length && Date.now() < deadline; i += 40) {
+    const chunk = need.slice(i, i + 40);
+    let res = [];
+    try { res = UrlFetchApp.fetchAll(chunk.map(id => psRequest_("metGetPricingDataByConceptId", { conceptId: id }, "en-US"))); }
+    catch (e) { Logger.log("PlayStation release dates: " + e.message); break; }
+    chunk.forEach((id, k) => {
+      const d = psData_(res[k], "store page " + id);
+      const prods = ((((d || {}).conceptRetrieve || {}).selectableProducts || {}).purchasableProducts) || [];
+      // (the earliest full game: the PS4 version of a cross-gen game can come out before the PS5 one)
+      const t = prods.filter(p => p && p.storeDisplayClassification === "FULL_GAME" && !PS_DEMO.test(p.name || "") && Date.parse(p.releaseDate))
+        .map(p => p.releaseDate).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+      if (t) { crel[id] = [t, today]; found++; }
+    });
+  }
+  Logger.log("PlayStation release dates of store pages: " + found + " of " + need.length + " looked up");
+}
+
 function psBuildHome_(games, bestselling, trending, byRelease, cache, trials, trendMore) {
   const now = Date.now(), N = 15;
   const byId = {};
@@ -978,7 +1019,7 @@ function psBuildHome_(games, bestselling, trending, byRelease, cache, trials, tr
     const pid = c.products && c.products[0] && c.products[0].id;
     const d = (pid && cache.details[pid]) || {};
     const cp = psConceptPrice_(c, cache), price = cp.price, base = cp.base;
-    const rel = d.rel || null, tiers = psFixTrial_(psTiers_(c.price, psConceptIds_(c)), c.id, trials || {}), subs = psSubs_(tiers);
+    const rel = (cache.crel && cache.crel[c.id] && cache.crel[c.id][0]) || d.rel || null, tiers = psFixTrial_(psTiers_(c.price, psConceptIds_(c)), c.id, trials || {}), subs = psSubs_(tiers);
     const fa = cp.title && pid ? psFranchiseArt_([pid])[pid] : null;   // a franchise page: its game's own art
     return {
       id: String(c.id), pid: pid || "", title: psName_(cp.title || c.name), publisher: d.pub || "",

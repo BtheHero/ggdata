@@ -766,6 +766,7 @@ function gamePagesFor_(pre) {
     const ep = psCache.eprice || {}, art = g => String(g.q || g.i || "").replace("https://image.api.playstation.com/vulcan/ap/rnd/", "~");
     const NOT_ED = /\b(upgrade|add-?ons?|season pass|expansion|dlc|soundtrack|currency|points|coins|virtual)\b/i;
     const PS_PLUS_COPY = /[(\[]\s*(playstation|ps)\s*plus\s*[)\]]\s*$/i;
+    const PS_PLUS_TIER = /^ps(essential|extra|premium|trial)$/;
     Object.keys(games).forEach(id => {
       const g = games[id];
       if (!g.pe) return;
@@ -790,7 +791,10 @@ function gamePagesFor_(pre) {
         const to = !main && was && was.a && games[was.a] && !games[was.a].a ? was.a : pid;   // another page's product: that page
         if (to !== pid && to === id) return;
         if ((!was || main) && !made[pid]) {
-          games[pid] = { t: psName_(e[3]), p: g.p, i: g.i, q: g.q, pr: e[0] || 0, m: e[1] || e[0] || 0, c: g.c, s: g.s, ti: g.ti, r: g.r, g: g.g,
+          // (PS Plus has a game's standard edition, rarely its deluxe ones: an edition the store doesn't mark as included
+          // isn't in PS Plus, whatever the game's page says. Older cache entries, without the mark, keep the game's.)
+          const noPlus = e[4] === 0, s = noPlus ? (g.s || []).filter(x => x !== "psplus") : g.s, ti = noPlus ? (g.ti || []).filter(x => !PS_PLUS_TIER.test(x)) : g.ti;
+          games[pid] = { t: psName_(e[3]), p: g.p, i: g.i, q: g.q, pr: e[0] || 0, m: e[1] || e[0] || 0, c: g.c, s, ti, r: g.r, g: g.g,
                          d: g.d, ra: g.ra, mc: g.mc, pc: g.pc, h: hist[pid] || undefined, u: "https://store.playstation.com/en-us/product/" + pid };
           made[pid] = [id];
           if (g.cn || /^\d+$/.test(id)) games[pid].cn = g.cn || id;

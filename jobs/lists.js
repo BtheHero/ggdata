@@ -2,6 +2,7 @@
 //
 //   data/<xbox|ps>_lists.json        {updatedAt, plat, year, recent, upcoming, free, meta, publishers, acclaimed, psplus}
 //     recent      games released in the last RECENT_DAYS days, newest first
+//     month       the same for the last MONTH_DAYS days (at most MONTH_N): the app's "New this month"
 //     upcoming    every game with a release date still to come, soonest first, one per game as its standard edition (the release schedule)
 //     free        popular free-to-play games, most store ratings first
 //     meta        the best-reviewed games (Metascore), best first, with genres (the Top Metacritic page filters them)
@@ -26,7 +27,7 @@ const plat = process.argv[2] === "ps" ? "ps" : "xbox", PS = plat === "ps";
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch (e) { return d; } };
 const write = (f, d) => { fs.mkdirSync(path.dirname(path.join(DATA, f)), { recursive: true }); fs.writeFileSync(path.join(DATA, f), JSON.stringify(d)); };
 const DAY = 864e5, NOW = Date.now();
-const RECENT_DAYS = 14, BEST_N = 50, META_N = 1200, FREE_N = 80, UPCOMING_N = 600, PUB_MIN = 14, PSPLUS_NEW_DAYS = 45;
+const RECENT_DAYS = 14, MONTH_DAYS = 30, MONTH_N = 200, BEST_N = 50, META_N = 1200, FREE_N = 80, UPCOMING_N = 600, PUB_MIN = 14, PSPLUS_NEW_DAYS = 45;
 const SHARDS = 64;
 
 // ---------- the games (the game pages' files) ----------
@@ -141,10 +142,13 @@ ids.forEach(id => {
   const g = games[id], k = gid(id), t = relOf(g);
   if (!k || !isGame(g) || NOT_RELEASE.test(g.t || "")) return;
   if (t > NOW && t < NOW + 3 * 365 * DAY) (comingBy[k] = comingBy[k] || []).push(id);
-  else if (t && t <= NOW && t > NOW - RECENT_DAYS * DAY) (recentBy[k] = recentBy[k] || []).push(id);
+  else if (t && t <= NOW && t > NOW - MONTH_DAYS * DAY) (recentBy[k] = recentBy[k] || []).push(id);
 });
-const recent = Object.keys(recentBy).map(k => recentBy[k].concat(comingBy[k] || []).sort(stdCmp)[0]).filter(id => relOf(games[id]) <= NOW)
-  .sort((a, b) => relOf(games[b]) - relOf(games[a]) || rc(b) - rc(a)).map(id => clean(entry(id, games[id])));
+const released = Object.keys(recentBy).map(k => recentBy[k].concat(comingBy[k] || []).sort(stdCmp)[0]).filter(id => relOf(games[id]) <= NOW)
+  .sort((a, b) => relOf(games[b]) - relOf(games[a]) || rc(b) - rc(a));
+const recent = released.filter(id => relOf(games[id]) > NOW - RECENT_DAYS * DAY).map(id => clean(entry(id, games[id])));
+// the last 30 days, newest first: the app's "New this month" row
+const month = released.slice(0, MONTH_N).map(id => clean(entry(id, games[id])));
 const upcoming = Object.keys(comingBy).map(k => comingBy[k].slice().sort(stdCmp)[0])
   .sort((a, b) => relOf(games[a]) - relOf(games[b]) || rc(b) - rc(a)).slice(0, UPCOMING_N).map(id => clean(entry(id, games[id])));
 
@@ -388,6 +392,9 @@ const plusEdition = k => {
   return inPlus.length ? inPlus.slice().sort(stdCmp)[0] : standard[k] || main[k] || null;
 };
 const asPlus = id => (id && games[id] && plusEdition(gid(id))) || id;
+// a PS Plus row's card: the game's cover only. Its square art can be the edition on sale's (Like a Dragon: Pirate Yakuza
+// in Hawaii's page shows its Deluxe Edition's deal, and that edition's art), not the edition PS Plus has.
+const plusEntry = id => { const e = clean(entry(id, games[id])); delete e.sq; return e; };
 async function psPlus() {
   const now = new Set(ids.filter(id => isGame(games[id]) && (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t))));
   const kept = read("ps_plus_added.json", null), keep = kept || { games: {}, concepts: {} };
@@ -403,7 +410,7 @@ async function psPlus() {
       else id = byTitle[editionKey(f.name)] || null;
       if (!id) { console.log("PS Plus what's new: no game found for " + (f.slug || f.name)); continue; }
       const k = gid(id), day = f.date ? dayOf(f.date, NOW) : null, old = saved[k];
-      if (day && day > NOW) { id = asPlus(id); soon.push(Object.assign(clean(entry(id, games[id])), { tier: "Extra & Premium", announced: new Date(day).toISOString().slice(0, 10) })); continue; }   // not in the catalog yet
+      if (day && day > NOW) { id = asPlus(id); soon.push(Object.assign(plusEntry(id), { tier: "Extra & Premium", announced: new Date(day).toISOString().slice(0, 10) })); continue; }   // not in the catalog yet
       saved[k] = { id, cat: f.cat, d: day || (old && old.d) || undated };
     }
     console.log("PS Plus what's new: " + found.length + " games on the page" + (r.ok ? "" : " (HTTP " + r.status + ")"));
@@ -411,7 +418,7 @@ async function psPlus() {
   Object.keys(saved).forEach(k => { if (!(saved[k].d > NOW - PSPLUS_NEW_DAYS * DAY) || !games[saved[k].id]) delete saved[k]; });
   write("ps_plus_added.json", { updatedAt: new Date().toISOString(), games: saved, concepts });
   const added = Object.keys(saved).sort((a, b) => saved[b].d - saved[a].d || rc(saved[b].id) - rc(saved[a].id))
-    .map(k => { const id = asPlus(saved[k].id); return Object.assign(clean(entry(id, games[id])), { added: new Date(saved[k].d).toISOString().slice(0, 10), cat: saved[k].cat }); });
+    .map(k => { const id = asPlus(saved[k].id); return Object.assign(plusEntry(id), { added: new Date(saved[k].d).toISOString().slice(0, 10), cat: saved[k].cat }); });
   // the PlayStation Blog's monthly announcements: "PlayStation Plus Monthly Games for December: A, B, C" and
   // "PlayStation Plus Game Catalog for December: A, B, C and more"
   let coming = [];
@@ -429,7 +436,7 @@ async function psPlus() {
       const list = String(it.title.split(/:\s*/).slice(1).join(": ")).replace(/,?\s*(and|&)\s*more\b.*$/i, "");
       list.split(/,\s*|\s+(?:and|&)\s+/).forEach(n => {
         const id = asPlus(byKey[editionKey(n)]);
-        if (id && !now.has(id) && !saved[gid(id)] && !out.some(x => x.id === id)) out.push(Object.assign(clean(entry(id, games[id])), { tier, announced: new Date(it.date).toISOString().slice(0, 10) }));
+        if (id && !now.has(id) && !saved[gid(id)] && !out.some(x => x.id === id)) out.push(Object.assign(plusEntry(id), { tier, announced: new Date(it.date).toISOString().slice(0, 10) }));
       });
     });
     coming = out;
@@ -441,7 +448,7 @@ async function psPlus() {
 }
 
 (async () => {
-  const out = { updatedAt: new Date().toISOString(), plat, year, bestYears, recent, upcoming, free, meta, publishers, acclaimed: acclaimed() };
+  const out = { updatedAt: new Date().toISOString(), plat, year, bestYears, recent, month, upcoming, free, meta, publishers, acclaimed: acclaimed() };
   if (PS) out.psplus = await psPlus();
   write(plat + "_lists.json", out);
   // the home page's row: the same games, soonest first (it replaces the "Most wanted" row). Xbox only: PlayStation's home
