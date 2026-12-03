@@ -244,7 +244,7 @@ function exportUS_() {
         notePasses_(product);
         // No purchase offer = bundle component or Game Pass-only listing, so skip it
         if (purchase) catalog.push([
-          product.productId || "", product.title || "", product.publisherName || "",
+          product.productId || "", product.title || "", xPub_(product.publisherName) || "",
           price, msrp, purchase?.currency || "", shortImg_(coverOf_(product)), rank
         ]);
 
@@ -257,7 +257,7 @@ function exportUS_() {
           rank: rank,
           pc: pcOnly_(product),
           title: product.title ?? null,
-          publisher: product.publisherName ?? null,
+          publisher: xPub_(product.publisherName) ?? null,
           kind: product.productKind ?? null,
           releaseDate: realDate_(product.releaseDate),
           rating: product.averageRating ?? null,
@@ -589,6 +589,11 @@ function otherSubs_(productId) {
 }
 
 // Game Pass (any tier), then EA Play, Ubisoft+ and GTA+.
+// Microsoft's games are listed under its old names too (Microsoft Studios, Microsoft Game Studios, plain Microsoft): all
+// Xbox Game Studios today, so the site shows the one name (jobs/lists.js groups them the same way)
+const XGS_OLD = /^\s*(microsoft( game)?( studios?)?( corporation| corp\.?)?|xbox games? studios?( publishing)?)\s*$/i;
+function xPub_(name) { return name && XGS_OLD.test(name) ? "Xbox Game Studios" : name; }
+
 function subsFor_(productId, publisher, title, gamePass) {
   return (gamePass.has(String(productId).toUpperCase()) ? ["gamepass"] : []).concat(otherSubs_(productId));
 }
@@ -687,7 +692,7 @@ function exportRegion_(code, chainStart) {
       sale.push({
         productId: p.productId,
         title: p.title || "",
-        publisher: p.publisherName || "",
+        publisher: xPub_(p.publisherName) || "",
         image: coverOf_(p),
         pc: pcOnly_(p)
       });
@@ -808,7 +813,7 @@ function lookupProducts_(ids, noEditions) {
           const hero = imgs.find(x => x.ImagePurpose === "SuperHeroArt") || imgs.find(x => x.ImagePurpose === "TitledHeroArt");
           out[String(p.ProductId).toUpperCase()] = {
             title: lp.ProductTitle,
-            publisher: lp.PublisherName,
+            publisher: xPub_(lp.PublisherName),
             type: p.ProductType,
             genres: ((p.Properties && (p.Properties.Categories || [p.Properties.Category])) || []).filter((x, i, a) => x && a.indexOf(x) === i),
             image: art && art.Uri ? (art.Uri.startsWith("//") ? "https:" + art.Uri : art.Uri) : null,

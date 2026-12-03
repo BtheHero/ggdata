@@ -14,7 +14,8 @@
 //   data/<xbox|ps>_best_<year>.json   {year, updatedAt, games}: the year's 50 best games by Metascore (released on this
 //                 store that year, one per game, as its standard edition; the other store's Metascore when this one has none). Updated through the year and in January (late reviews); then it's kept as it is.
 //   data/<xbox|ps>_xref.json   {g: {game: [Metascore, first release]}}: read by the other store's lists (best of the year)
-//   <xbox|ps>_home.json sections.pubsale: a row for each big publisher (PUB_ROWS) with more than PUB_MIN games on sale;
+//   <xbox|ps>_home.json sections.pubsale: a row for each big publisher (PUB_ROWS) with more than PUB_MIN games on sale
+//                 (id: its publisher page, "row-<key>" in <xbox|ps>_pubgames.json);
 //                 sections.acclaimed: the acclaimed studios' upcoming games (the same as the lists'), for the home page's row;
 //                 sections.psadded (PlayStation): the newest PS Plus additions, for the both-stores home page.
 //
@@ -77,8 +78,26 @@ const pubKey = p => String(p || "").toLowerCase().normalize("NFKD").replace(/[â„
 // A game, whatever the edition: PlayStation's game id (concept: cn, from the game pages); Xbox has no id shared by a
 // game's editions, so there it's the name without the edition
 const gid = id => PS && games[id].cn ? "c" + games[id].cn : editionKey(games[id].t);
-// A publisher: Xbox's publisher id (pb, from the store's product data); PlayStation gives none, so its name (pubKey)
-const pk = g => !PS && g.pb ? "x" + g.pb : pubKey(g.p);
+// Microsoft's old names (Microsoft Studios, Microsoft Game Studios...) are Xbox Game Studios today (gs/xbox.gs xPub_ does the
+// same to new data; this covers the game pages saved before)
+const XGS_OLD = /^\s*(microsoft( game)?( studios?)?( corporation| corp\.?)?|xbox games? studios?( publishing)?)\s*$/i;
+if (!PS) ids.forEach(id => { const g = games[id]; if (g && g.p && XGS_OLD.test(g.p)) g.p = "Xbox Game Studios"; });
+// A publisher: the name the game page shows (pubKey), with Xbox's publisher id (pb, from the store's product data) as its
+// key when that id is the name's own. Not the id alone: the store puts games of other publishers under one id (every
+// Xbox 360 game is under Microsoft's, whoever made it; Xbox Game Studios' also has Paradox's, Private Division's...), so
+// a name gets the id it's the most common name of (the one with the most of its games), else it stays a name.
+// PlayStation gives no ids: the name.
+const nameId = Object.create(null);
+if (!PS) {
+  const byId = Object.create(null);
+  ids.forEach(id => { const g = games[id], nk = g && g.pb && !g.a && pubKey(g.p);
+    if (nk) { const c = byId[g.pb] = byId[g.pb] || Object.create(null); c[nk] = (c[nk] || 0) + 1; } });
+  const best = Object.create(null);   // name: [id, its games under that id]
+  Object.keys(byId).forEach(pb => { const c = byId[pb], main = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+    if (!best[main] || best[main][1] < c[main]) best[main] = [pb, c[main]]; });
+  Object.keys(best).forEach(nk => nameId[nk] = "x" + best[nk][0]);
+}
+const pk = g => { const nk = pubKey(g.p); return nk ? nameId[nk] || nk : !PS && g.pb ? "x" + g.pb : ""; };
 // (maps keyed by names have no prototype: a game called "Constructor" would otherwise find Object's own constructor)
 // the best-known edition of each game: the one with the most store ratings, then the standard (cheapest) one
 const byGame = Object.create(null);
@@ -207,7 +226,7 @@ const publishers = Object.keys(pubs).map(k => pubs[k]).filter(p => p.n >= 2).sor
   });
 
 // every publisher's games (all editions and add-ons), for the publisher pages: {pubs: {key: {name, ids}}, byName: {pubKey(name): key}}
-const pubGames = Object.create(null), byName = Object.create(null);
+const pubGames = Object.create(null), nameUse = Object.create(null);
 ids.forEach(id => {
   const g = games[id];
   if (!g || g.a || !g.t || !g.p) return;
@@ -217,15 +236,21 @@ ids.forEach(id => {
   p.ids.push(id);
   p.names[g.p] = (p.names[g.p] || 0) + 1;
   const nk = pubKey(g.p);
-  if (nk && (!byName[nk] || pubGames[byName[nk]].ids.length < p.ids.length)) byName[nk] = k;
+  if (nk) { const u = nameUse[nk] = nameUse[nk] || Object.create(null); u[k] = (u[k] || 0) + 1; }
 });
+// A name goes to the publisher that uses it the most, not the biggest one that uses it at all: Microsoft's Xbox publisher id
+// also has some Activision, Bethesda, Capcom, SEGA... games, and would otherwise take all those names
+const byName = Object.create(null);
+Object.keys(nameUse).forEach(nk => { const u = nameUse[nk];
+  byName[nk] = Object.keys(u).sort((a, b) => u[b] - u[a] || pubGames[b].ids.length - pubGames[a].ids.length)[0]; });
 Object.keys(pubGames).forEach(k => { const p = pubGames[k]; p.name = Object.keys(p.names).sort((a, b) => p.names[b] - p.names[a])[0]; delete p.names; });
-write(plat + "_pubgames.json", { updatedAt: new Date().toISOString(), pubs: pubGames, byName });
+// (links that still name Microsoft Studios: Xbox Game Studios)
+if (!PS && byName.xbox) byName.microsoft = byName.xbox;
 
 // ---------- publisher rows on the home page ----------
 // The big publishers (names as the stores spell them, by pubKey); a row when more than PUB_MIN of their games are on sale,
 // most store ratings first
-const PUB_ROWS = [["xbox", "Xbox Game Studios", ["xbox", "microsoft", "xbox game studios publishing"]], ["activision", "Activision", ["activision", "activision blizzard"]],
+const PUB_ROWS = [["xbox", "Xbox Game Studios", ["xbox", "microsoft"]], ["activision", "Activision", ["activision", "activision blizzard"]],
   ["bethesda", "Bethesda", ["bethesda"]], ["ubisoft", "Ubisoft", ["ubisoft"]], ["ea", "EA", ["electronic arts", "ea", "ea swiss sarl"]], ["2k", "2K", ["2k"]],
   ["rockstar", "Rockstar Games", ["rockstar"]], ["capcom", "Capcom", ["capcom"]], ["squareenix", "Square Enix", ["square enix"]],
   ["bandainamco", "Bandai Namco", ["bandai namco"]], ["sony", "PlayStation Studios", ["sony", "playstation", "sony interactive", "playstation publishing", "playstation mobile"]],
@@ -234,9 +259,14 @@ const pubsale = [];
 PUB_ROWS.forEach(([key, name, keys]) => {
   const list = mains.filter(id => { const g = games[id]; return keys.includes(pubKey(g.p)) && Number(g.pr) > 0 && Number(g.m) > Number(g.pr) && !(g.e && Date.parse(g.e) <= NOW); });
   if (list.length <= PUB_MIN) return;
-  pubsale.push({ key, name, pub: Object.keys(list.reduce((m, id) => { m[games[id].p] = 1; return m; }, {}))[0], n: list.length,
+  // its publisher page: every game of the row's names (a big publisher is several of the store's publishers: two Square
+  // Enix ids, Microsoft Studios and Xbox Game Studios...), saved with the publishers' games as "row-<key>" (pubKey keys
+  // have no "-")
+  pubGames["row-" + key] = { name, ids: ids.filter(id => { const g = games[id]; return g && !g.a && g.t && keys.includes(pubKey(g.p)); }) };
+  pubsale.push({ key, name, id: "row-" + key, pub: Object.keys(list.reduce((m, id) => { m[games[id].p] = 1; return m; }, {}))[0], n: list.length,
                  games: list.sort((a, b) => rc(b) - rc(a)).slice(0, 20).map(id => clean(entry(id, games[id]))) });
 });
+write(plat + "_pubgames.json", { updatedAt: new Date().toISOString(), pubs: pubGames, byName });
 pubsale.sort((a, b) => b.games.reduce((s, g) => s + (g.rc || 0), 0) - a.games.reduce((s, g) => s + (g.rc || 0), 0));
 const homeFile = plat + "_home.json", home = read(homeFile, null);
 if (home && home.sections) { home.sections.pubsale = pubsale; write(homeFile, home); }
