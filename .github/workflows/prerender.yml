@@ -1,12 +1,13 @@
 # Every game page in every language, made ahead of time with the site's own code (gtracker tools/prerender.mjs) and kept
 # in the bucket's pages/ folder, where the site serves them from (gtracker lib/prerendered.js). Translating a page on
 # Cloudflare costs more CPU than the free plan gives a request, so many translated pages failed there.
-# Runs after each job that changes what a game page shows (the game data, regional prices, media, descriptions).
+# Runs after each job that changes what a game page shows (the game data, regional prices, media, descriptions); the
+# Translate workflow starts it itself, only when it saved translations.
 # Secret: SITE_REPO_TOKEN, a fine-grained GitHub token with read access to BtheHero/gtracker's contents (a private repo).
 name: Game pages
 on:
   workflow_run:
-    workflows: [Xbox, PlayStation, Media, Translate]
+    workflows: [Xbox, PlayStation, Media]
     types: [completed]
   workflow_dispatch:
 concurrency:
