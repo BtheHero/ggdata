@@ -1,5 +1,5 @@
 // Runs one job: node run.js <job>
-//   xbox   the Xbox US export, then every other region
+//   xbox   the Xbox US export, then every other region, then the Game Pass member deals (jobs/members.js)
 //   media  screenshots, trailers, key art and genres of every game
 //   desc   every game's description in the site's other languages (stores first, then machine translation)
 //   scores Metacritic scores (both stores)
@@ -389,6 +389,9 @@ const jobs = {
       console.log("== " + code + (ok ? " done" : " NOT updated") + " (" + secs() + ")");
     });
     try { buildCompare(); } catch (e) { console.log("Compare failed: " + e.message); }
+    // Game Pass member deals, in the US and in each region's price file (jobs/members.js)
+    try { require("./jobs/members").xboxMembers(rt.DATA_DIR, __XBOX.REGIONS); } catch (e) { console.log("Member deals failed: " + e.message); }
+    console.log("== member deals done (" + secs() + ")");
     if (failed) process.exitCode = 1;
   }
 };
