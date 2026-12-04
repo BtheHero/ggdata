@@ -364,6 +364,26 @@ function psPlusIncluded_(prod) {
   return ((prod && prod.webctas) || []).some(c => c.price && c.price.isTiedToSubscription &&
     ((c.price.serviceBranding || []).indexOf("PS_PLUS") >= 0 || /PS_PLUS/.test(c.type || "")));
 }
+// A deals list product's PS Plus member deal: {member, base, pub} (the members' price, the regular price, the price
+// everyone pays), or null. PS Plus members get an extra discount on many deals, which the list gives only as text
+// ("Save 5% more", "Spare weitere 5 %", "さらに5%オフ"); the members' price is everyone's price less that share of the
+// regular price, rounded down to the currency's unit (checked against the product's own members' price, its
+// UPSELL_PS_PLUS_DISCOUNT button, in the US, Germany, Japan, Korea and Turkey). A deal only members get at all shows its
+// members' price in the list (PS_PLUS service branding). Left out: games included with PS Plus (isTiedToSubscription:
+// not a deal) and the other subscriptions' offers (EA Play, GTA+).
+function psMemberPrice_(p) {
+  const pr = p && p.price;
+  if (!pr || pr.isTiedToSubscription) return null;
+  const base = psPrice_(pr.basePrice), shown = psPrice_(pr.discountedPrice);
+  if (base === null || shown === null || !(base > 0)) return null;
+  if ((pr.serviceBranding || []).indexOf("PS_PLUS") >= 0) return shown < base ? { member: shown, base: base, pub: base } : null;
+  if (pr.isExclusive || (pr.upsellServiceBranding || []).indexOf("PS_PLUS") < 0) return null;
+  const m = String(pr.upsellText || "").match(/(\d+)\s*[%％]/);
+  if (!m) return null;
+  const unit = /[.,]\d{2}\D*$/.test(String(pr.basePrice).trim()) ? 100 : 1;
+  const member = Math.floor((shown - base * Number(m[1]) / 100) * unit + 1e-6) / unit;
+  return member >= 0 && member < shown ? { member: member, base: base, pub: shown } : null;
+}
 function psOffer_(prod) {
   const ctas = ((prod && prod.webctas) || []).filter(c => c.price && c.price.basePriceValue !== undefined);
   const regular = psBuyCtas_(ctas).map(c => c.price);
@@ -739,6 +759,9 @@ function exportPlayStation_(opts) {
     g.subs = psSubs_(g.tiers);
   });
 
+  // PS Plus member deals (psMemberPrice_), for the home page's row and the PS Plus page
+  try { psMemberDeals_(deals.items, cache, now); } catch (e) { Logger.log("PlayStation member deals failed: " + e.message); }
+
   // release dates of the store pages out around now: the game's own, not an early-access edition's
   try { psConceptReleases_(byRelease, cache, deadline + 5 * 60 * 1000); } catch (e) { Logger.log("PlayStation release dates failed: " + e.message); }
 
@@ -759,6 +782,33 @@ function exportPlayStation_(opts) {
     try { psBuildCatalog_(games, opts.catalogMax, trials, cache); } catch (e) { Logger.log("PlayStation catalog failed: " + e.message); }
   }
   console.log("PlayStation export done in " + Math.round((Date.now() - startTime) / 1000) + " s. The catalog and the regions run next.");
+}
+
+// PS Plus member deals: ps_members.json {updatedAt, sub, games}, the deals list's games with a members' price
+// (psMemberPrice_), best sellers first, at most PS_MEMBERS_MAX, as ps_sales.json's games with `price` the members' price
+// and `pub` everyone's. Games only (no add-ons), and only PS Plus's (not EA Play's or GTA+'s). They stay apart from the
+// PS Plus catalog: a member deal doesn't make a game a PS Plus game (the site lists them on their own). Each region's
+// own members' prices are in its price file (exportPsRegion_: `mem`).
+const PS_MEMBERS_MAX = 600;
+function psMemberDeals_(items, cache, now) {
+  const out = [], seen = Object.create(null);
+  items.forEach((p, i) => {
+    if (!p || !p.id || seen[p.id] || !psIsGame_(p.storeDisplayClassification)) return;
+    seen[p.id] = true;
+    const m = psMemberPrice_(p);
+    if (!m || out.length >= PS_MEMBERS_MAX) return;
+    const d = cache.details[p.id], o = cache.offers[p.id];
+    out.push({
+      productId: p.id, key: psDealKey_(p), rank: i + 1, title: psName_(p.name), publisher: (d && d.pub) || null,
+      kind: p.localizedStoreDisplayClassification || "", platforms: p.platforms || [],
+      msrp: m.base, price: m.member, pub: m.pub, currency: "USD", image: psImage_(p.media), sq: psSquare_(p.media),
+      url: PS_STORE + "product/" + p.id, genres: (d && d.gen) || [], released: (d && d.rel) || null,
+      // (the sale's end: the members' price ends with it)
+      saleEnds: o && o.end > now && o.price === m.pub ? new Date(o.end).toISOString() : null
+    });
+  });
+  saveJsonToDrive_({ updatedAt: new Date().toISOString(), sub: "psplus", games: out }, "ps_members.json", "PS_MEMBERS_FILE_ID");
+  Logger.log("PlayStation member deals: " + out.length + " games");
 }
 
 // ---------- Publishers, filled in between daily runs ----------
@@ -1198,10 +1248,12 @@ function exportPsRegion_(code, startTime) {
   const usLoose = psLooseMap_(usAll);
   const keyOf = p => { const k = psDealKey_(p); return usByCode[psCodeKey_(p.id)] || (usAll.has(k) ? k : usLoose[psLooseKey_(k)]) || k; };
   const prices = {}, sale = [];
+  const mem = {};   // PS Plus member deals, games only: {key: [members' price, regular price, everyone's price]} (psMemberDeals_)
   let rank = 0;
   deals.items.forEach(p => {
     if (!p || !p.id || !p.price) return;
     const key = keyOf(p);
+    if (!mem[key] && psIsGame_(p.storeDisplayClassification)) { const m = psMemberPrice_(p); if (m) mem[key] = [m.member, m.base, m.pub]; }
     if (prices[key]) return;
     const base = psPrice_(p.price.basePrice), price = psPrice_(p.price.discountedPrice);
     if (base === null || price === null || !(price < base) || p.price.isTiedToSubscription || p.price.isExclusive) return;
@@ -1273,7 +1325,7 @@ function exportPsRegion_(code, startTime) {
   // the home page's count of deals in this store: games only, PS4 and PS5 versions of the same game once (as in the US)
   const dealsCount = new Set(sale.filter(p => psIsGame_(p.storeDisplayClassification)).map(p => psVersionKey_({ title: p.name, kind: p.storeDisplayClassification }))).size;
   const file = saveJsonToDrive_({ updatedAt: new Date().toISOString(), platform: "ps", region: code, locale: PS_REGIONS[code],
-                                  currency: currency, dealsCount: dealsCount, prices: prices, extra: extra },
+                                  currency: currency, dealsCount: dealsCount, prices: prices, extra: extra, mem: mem },
                                 "ps_prices_" + code + ".json", "PS_PRICES_" + code + "_FILE_ID");
   Logger.log("PlayStation " + code + ": " + sale.length + " on sale (" + extra.length + " not on sale in the US), currency " +
              currency + ", " + Math.round((Date.now() - startTime) / 1000) + " s " + file.getUrl());

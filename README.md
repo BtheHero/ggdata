@@ -24,6 +24,10 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   by the daily run and by `node run.js psregions` (`ps-regions.yml`, twice a day). The regions' deal lists are read once a
   day; `node run.js psends` (`ps-ends.yml`, after the stores' sales end: 08:05, 15:05 and 00:05 UTC) reads again only the
   regions whose sale has ended since, so their ended sales leave the site then
+- `jobs/members.js` (Xbox) and `gs/ps.gs` `psMemberDeals_` (PlayStation): member deals, discounts only Game Pass / PS Plus
+  members get on games to buy and keep (`<xbox|ps>_members.json`, and each region's own members' prices as `mem` in its price
+  file). Not the standing Game Pass discount (20% off a Game Pass game's other editions, 10% off its add-ons) nor other
+  subscriptions' offers (EA Play, Ubisoft+, GTA+). Xbox: every game's product data in the US, then the deals' in each region
 - `jobs/ps-posters.js`: PlayStation posters. Games the store has no portrait art for (about a third) get the portrait art
   of their PlayStation product, else the same game's Steam library art (looked up by the PlayStation details job), else
   its Xbox cover, instead of their square art cropped (`ps_posters.json`)
