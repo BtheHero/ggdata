@@ -22,7 +22,7 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   same edition in each region's store (a PS4 game never gets its PS5 remaster's price), or is listed as not sold there
   (`na`); never the US price converted. Each region's editions are kept in `psed/<code>.json`, looked up a part at a time
   by the daily run and by `node run.js psregions` (`ps-regions.yml`, twice a day). The regions' deal lists are read once a
-  day; `node run.js psends` (`ps-ends.yml`, after the stores' sales end: 08:23, 15:23 and 00:23 UTC) reads again only the
+  day; `node run.js psends` (`ps-ends.yml`, after the stores' sales end: 08:05, 15:05 and 00:05 UTC) reads again only the
   regions whose sale has ended since, so their ended sales leave the site then
 - `jobs/ps-posters.js`: PlayStation posters. Games the store has no portrait art for (about a third) get the portrait art
   of their PlayStation product, else the same game's Steam library art (looked up by the PlayStation details job), else
@@ -52,5 +52,10 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   where the site serves them from. Secret: `SITE_REPO_TOKEN` (fine-grained token, read access to the gtracker repository's contents)
 - `seed.js`: copies files the jobs build on from the site's data service
 - `.github/workflows/`: the schedules
+- `trigger/`: the Cloudflare Worker `ggdata-trigger` that starts the Xbox, PlayStation and PlayStation sale ends workflows on
+  time, at the times in `trigger/plan.json` (set by when the stores start and end their sales). GitHub's own schedule started
+  them 40 minutes to 2.5 hours late and sometimes not at all. Deploy with `npx wrangler deploy` in `trigger/`; its secret
+  `GITHUB_TOKEN` is a fine-grained token with Actions: Read and write on this repository (`npx wrangler secret put GITHUB_TOKEN`).
+  The hourly Missed runs workflow (`tools/missed-runs.js`) starts any planned run the Worker didn't, late but not lost
 
 Files are kept in a Cloudflare R2 bucket. Repository secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `SOURCE_API`.

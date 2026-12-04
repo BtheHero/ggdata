@@ -1,0 +1,31 @@
+# Starts any store job (Xbox, PlayStation, PlayStation sale ends) that the Cloudflare Worker which starts them on time
+# (trigger/worker.js, times in trigger/plan.json) didn't start: tools/missed-runs.js. Hourly on GitHub's own schedule,
+# which is often late, so a missed run starts about 1 to 2 hours after its time.
+name: Missed runs
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+permissions:
+  actions: write   # to start a workflow
+  contents: read
+concurrency:
+  group: missed-runs
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            trigger
+            tools
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Start the runs the Worker missed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/missed-runs.js

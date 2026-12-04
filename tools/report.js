@@ -35,6 +35,9 @@ async function pool(items, n, fn) {
 }
 
 // ---------- the workflows, from their files ----------
+// the store jobs a Cloudflare Worker starts (trigger/plan.json), as cron lines: "05 10 * * *"
+const PLANNED = {};
+try { require("../trigger/plan.json").runs.forEach(r => { const [h, m] = r.at.split(":"); (PLANNED[r.workflow] = PLANNED[r.workflow] || []).push(m + " " + h + " * * *"); }); } catch (e) {}
 function workflows() {
   const dir = path.join(ROOT, ".github/workflows");
   return fs.readdirSync(dir).filter(f => /\.ya?ml$/.test(f)).map(f => {
@@ -44,7 +47,7 @@ function workflows() {
     return {
       file: f, name: (t.match(/^name:\s*(.+)$/m) || [])[1] || f,
       about: about.join(" ").trim(),
-      crons: [...t.matchAll(/cron:\s*"([^"]+)"/g)].map(m => m[1]),
+      crons: [...t.matchAll(/cron:\s*"([^"]+)"/g)].map(m => m[1]).concat(PLANNED[f] || []), byWorker: !!PLANNED[f],
       after: after ? after.split(",").map(s => s.trim()) : [],
       manual: /workflow_dispatch/.test(t),
     };
@@ -148,7 +151,7 @@ function changesFrom(lines) {
     const hit = r.status === "completed" && cached[r.id + "-" + r.run_attempt];
     if (hit && hit.status === "completed") { reused++; return hit; }
     const run = { id: r.id, wf: r.name, file: r.path.split("/").pop(), event: r.event, attempt: r.run_attempt, number: r.run_number,
-      status: r.status, conclusion: r.conclusion, created: r.created_at, started: r.run_started_at,
+      title: r.display_title, status: r.status, conclusion: r.conclusion, created: r.created_at, started: r.run_started_at,
       ended: r.status === "completed" ? r.updated_at : null, url: r.html_url, commit: (r.head_commit && r.head_commit.message || "").split("\n")[0],
       secs: r.status === "completed" ? Math.round((Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 1000) : null,
       jobs: [], errors: [], failedSteps: [] };
@@ -182,7 +185,7 @@ function changesFrom(lines) {
       runs: mine.length, success: done.filter(r => r.conclusion === "success").length,
       failure: done.filter(r => r.conclusion === "failure").length,
       other: done.filter(r => !["success", "failure"].includes(r.conclusion)).length,
-      running: mine.length - done.length, scheduledRuns: mine.filter(r => r.event === "schedule").length,
+      running: mine.length - done.length, scheduledRuns: mine.filter(r => r.event === "schedule" || / \(on schedule/.test(r.title || "")).length,
       expected: sched.expected, next: sched.next, added: born[w.file] ? new Date(born[w.file]).toISOString() : null,
       avgSecs: done.length ? Math.round(done.reduce((s, r) => s + (r.secs || 0), 0) / done.length) : null,
       last: mine[0] ? { id: mine[0].id, conclusion: mine[0].conclusion, status: mine[0].status, created: mine[0].created, url: mine[0].url } : null,
@@ -196,7 +199,7 @@ function changesFrom(lines) {
   const tables = {
     workflows: wfOut.map(w => ({
       workflow: w.name, file: w.file, about: w.about,
-      schedule: w.crons.length ? w.crons.join(", ") + " (UTC)" : w.after.length ? "after " + w.after.join(" and ") : w.manual ? "by hand" : "",
+      schedule: w.crons.length ? w.crons.join(", ") + (w.byWorker ? " (UTC, started by the Cloudflare Worker)" : " (UTC)") : w.after.length ? "after " + w.after.join(" and ") : w.manual ? "by hand" : "",
       runs: w.runs, success: w.success, failure: w.failure, other: w.other, running: w.running,
       expected: w.expected, scheduled: w.scheduledRuns, missed: w.expected == null ? null : Math.max(0, w.expected - w.scheduledRuns),
       avgMinutes: mins(w.avgSecs), lastAt: w.last ? w.last.created : null, lastResult: w.last ? (w.last.conclusion || w.last.status) : "no runs",

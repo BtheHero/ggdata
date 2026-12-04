@@ -1,13 +1,16 @@
 # The Xbox store data: US export (deals, full game list, home page, price history, Game Pass), then the 10 other regions,
 # then the add-ons on sale and the game pages.
-# Twice a day: just after new Xbox sales start (they start at midnight UTC) and in the morning (US time).
+# Twice a day: just after new Xbox sales start (00:00 UTC) and just after they end (09:59 UTC). Started on time by a
+# Cloudflare Worker (trigger/worker.js, times in trigger/plan.json), or late by the Missed runs workflow if it didn't.
 name: Xbox
+run-name: ${{ inputs.scheduled && 'Xbox (on schedule)' || 'Xbox' }}
 on:
-  schedule:
-    - cron: "17 0 * * *"
-    - cron: "17 9 * * *"
   workflow_dispatch:
     inputs:
+      scheduled:
+        description: "A scheduled run (also posts the new deals to social media)"
+        type: boolean
+        default: false
       pages_only:
         description: "Only rebuild the game pages (skip the store export)"
         type: boolean
@@ -47,7 +50,7 @@ jobs:
         if: always()
         run: node jobs/weekly.js xbox
       - name: Post the big new deals to social media
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && inputs.scheduled }}
         env:
           BSKY_HANDLE: ${{ secrets.BSKY_HANDLE }}
           BSKY_APP_PASSWORD: ${{ secrets.BSKY_APP_PASSWORD }}
@@ -71,7 +74,7 @@ jobs:
           SOCIAL_DAILY: ${{ vars.SOCIAL_DAILY }}
         run: node jobs/social.js deals xbox
       - name: The queued deals' pictures (poster, price and discount, for Instagram and Pinterest)
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && inputs.scheduled }}
         run: |
           npm install --no-save --no-package-lock --silent playwright-core@1.48.2
           node jobs/social-card.js deals xbox

@@ -1,15 +1,18 @@
 # PlayStation: the regions whose sale has just ended, read again (node run.js psends), so their ended sales leave the site
 # then instead of at the next daily read. About half the regions' deals have no known end time, and the site can only end
 # those when their store is read again. The stores end their sales at 07:59 UTC (the Americas), 14:59 UTC (Japan, Korea,
-# Hong Kong, Taiwan and South-East Asia) and 23:59 UTC (the rest): each run follows one of those. Regions with no ended
-# sale are skipped, so a run usually takes a few minutes.
+# Hong Kong, Taiwan and South-East Asia) and 23:59 UTC (the rest): each run follows one of those, started 6 minutes after
+# by a Cloudflare Worker (trigger/worker.js, times in trigger/plan.json), or late by the Missed runs workflow if it didn't.
+# Regions with no ended sale are skipped, so a run usually takes a few minutes.
 name: PlayStation sale ends
+run-name: ${{ inputs.scheduled && 'PlayStation sale ends (on schedule)' || 'PlayStation sale ends' }}
 on:
-  schedule:
-    - cron: "23 8 * * *"
-    - cron: "23 15 * * *"
-    - cron: "23 0 * * *"
   workflow_dispatch:
+    inputs:
+      scheduled:
+        description: "A scheduled run"
+        type: boolean
+        default: false
 concurrency:
   group: ps-files   # jobs that write the same files wait for each other (the others run alongside: each uploads only what it changed)
   cancel-in-progress: false
