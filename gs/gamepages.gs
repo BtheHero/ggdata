@@ -232,7 +232,9 @@ function addRelated_(games, ps) {
   });
   // add-ons, upgrades, currency and bundles aren't suggested (they're not games of their own)
   const NOT_GAME = /\b(add-?ons?|upgrade|season pass|dlc|expansion pass|soundtrack|launcher|bundle|pack|credits|currency|points|coins|virtual currency|costume|skins?|purchase bonus|pre-?order bonus)\b/i;
-  list.forEach(x => { x.extra = !!x.g.kd || NOT_GAME.test(x.g.t); });
+  // nor are pages the store doesn't sell (np: a game sold only in a bundle now, an upcoming one with no price): they have no price
+  // to show, and read as "Free" (Diablo II: Resurrected, sold only as its Infernal Edition)
+  list.forEach(x => { x.extra = !!x.g.kd || !!x.g.np || NOT_GAME.test(x.g.t); });
   const N = list.length || 1;
   const byPop = (a, b) => b.pop - a.pop;
 

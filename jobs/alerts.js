@@ -86,11 +86,12 @@ function prices() {
   [["xbox", "xbox_catalog.json", "xbox_sales.json"], ["ps", "ps_catalog.json", "ps_sales.json"]].forEach(([plat, cat, sales]) => {
     (read(cat, { games: [] }).games || []).forEach(r => {
       if (!r[0] || !r[1]) return;
-      info[r[0]] = { plat, title: r[1], price: Number(r[3]) || 0, msrp: Number(r[4]) || Number(r[3]) || 0, image: r[6] || "", pid: plat === "ps" ? r[13] || "" : "" };
+      info[r[0]] = { plat, title: r[1], price: Number(r[3]) || 0, msrp: Number(r[4]) || Number(r[3]) || 0, image: r[6] || "", pid: plat === "ps" ? r[13] || "" : "", rel: r[10] || "" };
     });
     (read(sales, { games: [] }).games || []).forEach(g => {
       if (!g.productId || !g.title || (g.saleEnds && Date.parse(g.saleEnds) <= Date.now())) return;
-      info[g.productId] = { plat, title: g.title, price: Number(g.price) || 0, msrp: Number(g.msrp) || 0, image: g.image || "", ends: g.saleEnds || null, key: g.key || "" };
+      info[g.productId] = { plat, title: g.title, price: Number(g.price) || 0, msrp: Number(g.msrp) || 0, image: g.image || "", ends: g.saleEnds || null, key: g.key || "",
+                            rel: (info[g.productId] && info[g.productId].rel) || g.releaseDate || "" };
     });
   });
   // a PS4 or PS5 version merged into the other one's deal (gs/ps.gs psMergeVersions_): the kept deal's price
@@ -106,7 +107,7 @@ function emailHtml(L, u, items) {
   const fmt = L.money;
   const rows = items.map(({ id, x, kind, target }) => {
     const pct = pctOf(x), store = x.region && x.region !== "US" ? ` · ${L.store(L.region(x.region))}` : "";
-    const why = kind === "target" ? L.yourAlert(tText(L, target)) + store : x.ends ? L.ends(L.date(x.ends)) : L.onSale;
+    const why = kind === "target" ? L.yourAlert(tText(L, target)) + store : kind === "release" ? "Out now" : x.ends ? L.ends(L.date(x.ends)) : L.onSale;   // (release: test emails only, in English)
     return `<tr><td style="padding:10px 12px 10px 0;width:64px"><a href="${pageUrl(L, id, x)}"><img src="${esc(x.image)}${x.image.includes("?") ? "" : "?w=128"}" width="64" alt="" style="display:block;border-radius:8px"></a></td>
       <td style="padding:10px 0"><a href="${pageUrl(L, id, x)}" style="color:#0b1f17;font-weight:700;text-decoration:none">${esc(x.title)}</a>
       <div style="margin-top:4px"><b style="color:#0d8a5f;font-size:16px">${fmt(x.price, x.currency)}</b>${pct ? ` <s style="color:#777">${fmt(x.msrp, x.currency)}</s> <span style="background:#ffd166;border-radius:6px;padding:1px 6px;font-weight:700;font-size:13px">-${pct}%</span>` : ""}</div>
@@ -128,6 +129,59 @@ const subjectOf = (L, items) => {
   return a.kind === "target" ? L.subjTarget(a.x.title, price, tText(L, a.target)) : L.subjSale(a.x.title, price);
 };
 
+// ---------- TEMPORARY: test notifications (remove with the app's test screen and lib/accounts.js fb_test in the site) ----------
+// The app asks for them (u.test: {k: kinds, at, email, fcm}); each kind goes out as its own email and notification, through
+// the same senders as real alerts, marked [Test], whether or not anything changed. alerts_sent.json isn't touched.
+// sale: a wishlisted game (one on sale first) as a sale alert; target: a game with a price alert (else a wishlisted one) as
+// if it reached it; release: a wishlisted game from the release schedule (else any wishlisted one) as out today.
+function testItems(u, info, region) {
+  const wish = (u.wish || []).filter(id => info[id]), targets = u.targets || {}, out = [];
+  const inReg = id => inRegion(id, info[id], region) || info[id];
+  (u.test.k || []).forEach(kind => {
+    if (kind === "sale") {
+      const id = wish.find(i => pctOf(inReg(i)) > 0) || wish[0];
+      if (id) out.push({ kind, items: [{ id, x: inReg(id), kind: "sale" }] });
+    } else if (kind === "target") {
+      const id = Object.keys(targets).find(i => info[i]) || wish[0];
+      if (!id) return;
+      const t = tNorm(targets[id]) || { p: info[id].price, c: "USD", r: "US", pct: 0 }, x = inRegion(id, info[id], t.r) || info[id];
+      out.push({ kind, items: [{ id, x, kind: "target", target: t.pct || (x.currency || "USD") === t.c ? t : { p: x.price, c: x.currency, r: t.r, pct: 0 } }] });
+    } else if (kind === "release") {
+      const now = new Date().toISOString().slice(0, 10);
+      const id = wish.filter(i => String(info[i].rel || "").slice(0, 10) >= now).sort((a, b) => String(info[a].rel).localeCompare(String(info[b].rel)))[0] || wish[0];
+      if (id) out.push({ kind, items: [{ id, x: inReg(id), kind: "release" }] });
+    }
+  });
+  return out;
+}
+async function sendTests(u, info, region, mail, counts) {
+  const L = alertText(u.lang), fmt = L.money;
+  for (const { kind, items } of testItems(u, info, region)) {
+    const a = items[0], price = a.x.price > 0 ? fmt(a.x.price, a.x.currency) : "";
+    const subject = "[Test] " + (kind === "release" ? `Out now: ${a.x.title}` : subjectOf(L, items));
+    const note = { title: "[Test] " + (kind === "release" ? `Out now: ${a.x.title}` : (kind === "target" ? L.pushTarget : L.pushSale)(a.x.title)),
+      body: (price + (a.x.msrp > a.x.price && a.x.price > 0 ? " " + L.was(fmt(a.x.msrp, a.x.currency)) : "")) || a.x.title,
+      url: pageUrl(L, a.id, a.x).slice(SITE.length), tag: "gdt-test-" + kind };
+    if (u.test.email && mail) {
+      const html = emailHtml(L, u, items).replace(/(<div style="font-weight:800;font-size:18px;margin-bottom:12px">GameDealTrack)/,
+        `<div style="background:#ffd166;border-radius:8px;padding:8px 10px;margin-bottom:12px;font-weight:700">Test ${kind === "sale" ? "wishlist sale alert" : kind === "target" ? "price alert" : "release alert"}: nothing has changed.</div>$1`);
+      if (DRY) console.log("[dry] test email (" + kind + ") to " + u.test.email.replace(/^(.).*@/, "$1…@") + ": " + subject);
+      else {
+        const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + mail, "Content-Type": "application/json" },
+          body: JSON.stringify({ from: process.env.ALERT_FROM || ("GameDealTrack <alerts@" + new URL(API).hostname + ">"), to: [u.test.email], subject, html,
+            headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } }) });
+        if (res.ok) counts.emails++; else console.log("Test email failed (" + res.status + "): " + (await res.text()).slice(0, 200));
+        await sleep(600);
+      }
+    }
+    if (FCM) for (const t of u.test.fcm || []) {
+      if (DRY) { console.log("[dry] test app notification: " + note.title); continue; }
+      const res = await fcmSend(t, note).catch(e => { console.log("Test app notification failed: " + e.message); return false; });
+      if (res === true) counts.apps++;
+    }
+  }
+}
+
 async function main() {
   if (!API || !SITE || !process.env.ALERT_KEY) { console.log("SOURCE_API (or ALERTS_API and SITE_URL) and ALERT_KEY are needed"); process.exit(1); }
   const r = await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_subs", key: process.env.ALERT_KEY }) });
@@ -145,10 +199,14 @@ async function main() {
   FCM = await fcmSetup().catch(e => { console.log("Firebase setup failed: " + e.message); return null; });
   const mail = process.env.RESEND_API_KEY;
   let emails = 0, pushes = 0, apps = 0, people = 0;
-  const gone = [], goneFcm = [];
+  const gone = [], goneFcm = [], tested = [], tests = { emails: 0, apps: 0 };
   for (const u of feed.users || []) {
     const mine = sent[u.uid] || {}, wish = new Set(u.wish || []), targets = u.targets || {};
     const region = /^[A-Z]{2}$/.test(String(u.region || "")) ? u.region : "US";
+    if (u.test) {
+      await sendTests(u, info, region, mail, tests).catch(e => console.log("Test notifications failed: " + e.message));
+      tested.push({ uid: u.uid, at: u.test.at });
+    }
     const items = [];
     new Set([...wish, ...Object.keys(targets)]).forEach(id => {
       const us = info[id];
@@ -202,6 +260,8 @@ async function main() {
     if (delivered) { list.forEach(i => { mine[i.id] = { p: i.x.price, d: today }; if (i.x.currency && i.x.currency !== "USD") mine[i.id].c = i.x.currency; }); people++; }
     if (Object.keys(mine).length) sent[u.uid] = mine; else delete sent[u.uid];
   }
+  if (tested.length && !DRY) await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_tested", key: process.env.ALERT_KEY, tests: tested }) }).catch(() => {});
+  if (tested.length) console.log("Test notifications: " + tested.length + " people, " + tests.emails + " emails, " + tests.apps + " app notifications");
   if ((gone.length || goneFcm.length) && !DRY) await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_gone", key: process.env.ALERT_KEY, endpoints: gone, fcm: goneFcm }) }).catch(() => {});
   // people no longer in the list (alerts off, account deleted): forgotten
   const live = new Set((feed.users || []).map(u => u.uid));
