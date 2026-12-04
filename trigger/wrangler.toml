@@ -1,0 +1,12 @@
+# The Worker that starts the store jobs on time (worker.js). Deploy from this folder: npx wrangler deploy
+# Its GitHub token: npx wrangler secret put GITHUB_TOKEN
+name = "ggdata-trigger"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false   # no web address: it only runs on its schedule
+
+[triggers]
+crons = ["*/5 * * * *"]   # every 5 minutes; plan.json says which minutes start something
+
+[observability]
+enabled = true

@@ -1,11 +1,19 @@
 # PlayStation: the full export with the regions (about 3 AM Pacific), and a lighter run for new sales (about 9 AM Pacific),
-# then the game pages.
+# then the game pages. Started on time by a Cloudflare Worker (trigger/worker.js, times in trigger/plan.json), or late by
+# the Missed runs workflow if it didn't.
 name: PlayStation
+run-name: ${{ inputs.scheduled && (inputs.morning && 'PlayStation (on schedule, morning)' || 'PlayStation (on schedule)') || 'PlayStation' }}
 on:
-  schedule:
-    - cron: "11 11 * * *"
-    - cron: "7 17 * * *"
   workflow_dispatch:
+    inputs:
+      scheduled:
+        description: "A scheduled run (also posts the new deals to social media)"
+        type: boolean
+        default: false
+      morning:
+        description: "The light morning run (US deals only, no regions)"
+        type: boolean
+        default: false
 concurrency:
   group: ps-files   # jobs that write the same files wait for each other (the others run alongside: each uploads only what it changed)
   cancel-in-progress: false
@@ -33,7 +41,7 @@ jobs:
           SOURCE_API: ${{ secrets.SOURCE_API }}
         run: node seed.js
       - name: Run the export
-        run: if [ "$(date -u +%H)" -ge 15 ] && [ "${{ github.event_name }}" = "schedule" ]; then node run.js psmorning; else node run.js ps; fi
+        run: if [ "${{ inputs.morning }}" = "true" ]; then node run.js psmorning; else node run.js ps; fi
       - name: Game pages
         if: always()
         run: node run.js pspages
@@ -41,7 +49,7 @@ jobs:
         if: always()
         run: node jobs/weekly.js ps
       - name: Post the big new deals to social media
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && inputs.scheduled }}
         env:
           BSKY_HANDLE: ${{ secrets.BSKY_HANDLE }}
           BSKY_APP_PASSWORD: ${{ secrets.BSKY_APP_PASSWORD }}
@@ -65,7 +73,7 @@ jobs:
           SOCIAL_DAILY: ${{ vars.SOCIAL_DAILY }}
         run: node jobs/social.js deals ps
       - name: The queued deals' pictures (poster, price and discount, for Instagram and Pinterest)
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() && inputs.scheduled }}
         run: |
           npm install --no-save --no-package-lock --silent playwright-core@1.48.2
           node jobs/social-card.js deals ps
