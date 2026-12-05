@@ -956,6 +956,16 @@ function gamePagesFor_(pre) {
   });
   try { linkPages_(games, pre, salesFile); } catch (e) { console.log("Page links failed: " + e.message); }
   try { keepPages_(games, pre, cat, kept, placed); } catch (e) { console.log("Kept pages failed: " + e.message); }
+  // pcr: which games of a page's rows (other editions, related games, included in) are the PC version, so the site and the
+  // app tag them "PC" (a game's PC and console versions often have the same name). Kept apart from the rows, whose shape
+  // the site and the Android app read by position.
+  if (!ps) Object.keys(games).forEach(id => {
+    const g = games[id];
+    if (g.a || g.x) return;
+    const pcr = [];
+    [g.ed, g.rl, g.inb].forEach(l => (Array.isArray(l) ? l : []).forEach(r => { const x = Array.isArray(r) && r[0]; if (x && games[x] && games[x].pc && !pcr.includes(x)) pcr.push(x); }));
+    if (pcr.length) g.pcr = pcr; else delete g.pcr;
+  });
   const shards = [];
   for (let n = 0; n < GAME_SHARDS; n++) shards.push({});
   Object.keys(games).forEach(id => { shards[shardOf_(id)][id] = games[id]; });
