@@ -21,6 +21,9 @@ const DRY = !!process.env.ALERTS_DRY;
 // for one path on the free plan. SITE_URL: the address put in the emails and notifications (the real domain).
 const API = process.env.ALERTS_API || process.env.SOURCE_API;
 const SITE = (process.env.SITE_URL || (process.env.SOURCE_API ? new URL(process.env.SOURCE_API).origin : "")).replace(/\/+$/, "");
+// who emails come from: the site's own domain, the one verified with Resend (not ALERTS_API's pages.dev address: Resend
+// refused every email from it, from Nov 25 until this fix); ALERT_FROM overrides it
+const FROM = () => process.env.ALERT_FROM || ("GameDealTrack <alerts@" + new URL(SITE).hostname.replace(/^www\./, "") + ">");
 const XIMG = "https://store-images.s-microsoft.com/image/";
 const slug = t => String(t || "game").toLowerCase().normalize("NFKD").replace(/[™®©]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "game";
 const tNorm = t => typeof t === "number" ? { p: t, c: "USD", r: "US", pct: 0 } : t && typeof t === "object" ? { p: Number(t.p) || 0, c: t.c || "USD", r: t.r || "US", pct: Number(t.pct) || 0 } : null;
@@ -168,7 +171,7 @@ async function sendTests(u, info, region, mail, counts) {
       if (DRY) console.log("[dry] test email (" + kind + ") to " + u.test.email.replace(/^(.).*@/, "$1…@") + ": " + subject);
       else {
         const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + mail, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: process.env.ALERT_FROM || ("GameDealTrack <alerts@" + new URL(API).hostname + ">"), to: [u.test.email], subject, html,
+          body: JSON.stringify({ from: FROM(), to: [u.test.email], subject, html,
             headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } }) });
         if (res.ok) counts.emails++; else console.log("Test email failed (" + res.status + "): " + (await res.text()).slice(0, 200));
         await sleep(600);
@@ -194,7 +197,7 @@ async function main() {
   let webpush = null;
   if (process.env.VAPID_PRIVATE_KEY && process.env.VAPID_PUBLIC_KEY) {
     webpush = require("web-push");
-    webpush.setVapidDetails("mailto:alerts@" + new URL(API).hostname, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+    webpush.setVapidDetails("mailto:alerts@" + new URL(SITE).hostname, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
   }
   FCM = await fcmSetup().catch(e => { console.log("Firebase setup failed: " + e.message); return null; });
   const mail = process.env.RESEND_API_KEY;
@@ -232,7 +235,7 @@ async function main() {
       if (DRY) { console.log("[dry] email (" + L.lang + ") to " + u.email.replace(/^(.).*@/, "$1…@") + ": " + subjectOf(L, list)); delivered = true; }
       else {
         const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + mail, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: process.env.ALERT_FROM || ("GameDealTrack <alerts@" + new URL(API).hostname + ">"), to: [u.email], subject: subjectOf(L, list), html: emailHtml(L, u, list),
+          body: JSON.stringify({ from: FROM(), to: [u.email], subject: subjectOf(L, list), html: emailHtml(L, u, list),
             headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } }) });
         if (res.ok) { emails++; delivered = true; } else console.log("Email failed (" + res.status + "): " + (await res.text()).slice(0, 200));
         await sleep(600);   // Resend allows a few emails a second
