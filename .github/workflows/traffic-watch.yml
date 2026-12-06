@@ -1,0 +1,35 @@
+# Hourly traffic watchdog for gamedealtrack.com (jobs/traffic-watch.js): when an hour uses unusually many of the free
+# plan's server function calls, the address ranges flooding the site go behind a Cloudflare check page, and the run fails
+# so GitHub emails the owner. Secrets: CF_WATCH_TOKEN (see the script), R2_ACCOUNT_ID; optional RESEND_API_KEY + WATCH_EMAIL.
+name: Traffic watch
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "Only report, change nothing"
+        type: boolean
+        default: true
+concurrency:
+  group: traffic-watch
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Check the last hour
+        env:
+          CF_WATCH_TOKEN: ${{ secrets.CF_WATCH_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          WATCH_EMAIL: ${{ secrets.WATCH_EMAIL }}
+          WATCH_DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry && '1' || '' }}
+        run: node jobs/traffic-watch.js
