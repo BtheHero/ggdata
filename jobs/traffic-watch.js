@@ -107,7 +107,7 @@ async function main() {
   const list = await listOf();
   const old = list.items.filter(i => String(i.comment || "").startsWith(TAG) && now - Date.parse(i.created_on) > EXPIRE_DAYS * 864e5);
   if (old.length) {
-    report.push(`Removed after ${EXPIRE_DAYS} days: ${old.map(i => i.ip).join(", ")}`);
+    report.push(`${DRY ? "Would remove" : "Removed"} after ${EXPIRE_DAYS} days: ${old.map(i => i.ip).join(", ")}`);
     if (!DRY) await cf("DELETE", `/accounts/${ACCOUNT}/rules/lists/${list.id}/items`, { items: old.map(i => ({ id: i.id })) });
   }
 
@@ -120,7 +120,7 @@ async function main() {
     added = ranges.filter(r => r.requests >= MIN_RANGE && !listed.has(r.range));
     if (added.length) {
       const day = now.toISOString().slice(0, 16).replace("T", " ");
-      report.push(`Added to the "${LIST_NAME}" list (a check page from now on): ${added.map(r => r.range).join(", ")}`);
+      report.push(`${DRY ? "Would add" : "Added"} to the "${LIST_NAME}" list (a check page from now on): ${added.map(r => r.range).join(", ")}`);
       if (!DRY) await cf("POST", `/accounts/${ACCOUNT}/rules/lists/${list.id}/items`,
         added.map(r => ({ ip: r.range, comment: `${TAG} ${day} UTC: ${r.requests} requests/hour from ${r.ips} addresses (${[...r.countries].join(",")})` })));
     } else report.push(`No range sent ${MIN_RANGE} or more: the traffic is spread out (look at it in Cloudflare's analytics).`);
@@ -130,7 +130,8 @@ async function main() {
   console.log(text);
   if (env.GITHUB_STEP_SUMMARY) require("fs").appendFileSync(env.GITHUB_STEP_SUMMARY, "```\n" + text + "\n```\n");
   const alarm = hour > HOURLY_LIMIT || today > DAILY_WARN;
-  if (alarm) {
+  // (a dry run, started by hand, only reports: it neither emails nor fails)
+  if (alarm && !DRY) {
     await email(added.length ? `GameDealTrack: ${added.length} scraper range(s) put behind a check` : "GameDealTrack: server function use is high", text);
     // a failed run is GitHub's own email to the owner
     process.exitCode = 1;
