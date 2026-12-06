@@ -1,0 +1,141 @@
+// Traffic watchdog for gamedealtrack.com (run hourly by .github/workflows/traffic-watch.yml).
+//
+// The site runs on Cloudflare Pages' free plan: every /api call and game page that Cloudflare's cache can't answer runs a
+// server function, and the plan allows about 100,000 a day. Scrapers posing as browsers have used most of that in a few
+// hours (Dec 4: 55,000 game pages from home connections in Latin America; Dec 6: ~60,000 an hour from Singapore cloud
+// servers), and when it runs out, /api, the game pages and the Android app stop working until midnight UTC.
+//
+// Each hour: if the last hour used more than HOURLY_LIMIT function calls, the address ranges (IPv4 /16, IPv6 /48) that
+// sent at least MIN_RANGE uncached page or /api requests in that hour go into the account's "scrapers" IP list. The
+// Cloudflare rule "Cloud and hosting networks" gives everything in that list a check page: people pass it once, scripts
+// don't. No person makes 1,000 page requests an hour, and the site's real visitors make a few hundred a day in all, so a
+// range that busy is a scraper. Ranges the watchdog added leave the list after EXPIRE_DAYS (ranges added by hand stay).
+//
+// When it adds ranges, or the day's function calls pass DAILY_WARN, the run fails (GitHub emails a failed scheduled run
+// to the repository's owner) and, with RESEND_API_KEY and WATCH_EMAIL set, sends an email too.
+//
+// Secrets: CF_WATCH_TOKEN, a Cloudflare API token with Account > Account Analytics: Read, Account > Account Filter Lists:
+// Edit and Zone > Analytics: Read (gamedealtrack.com); R2_ACCOUNT_ID (the Cloudflare account, already set for the bucket).
+// Optional: RESEND_API_KEY (already set for alerts) and WATCH_EMAIL (who gets the email). WATCH_DRY=1: only report.
+const API = "https://api.cloudflare.com/client/v4";
+const env = process.env;
+const TOKEN = env.CF_WATCH_TOKEN, ACCOUNT = env.CF_ACCOUNT_ID, ZONE = env.CF_ZONE_ID || "95713dbb91f70483bd64c3fd9ab2782f";
+const LIST_NAME = env.WATCH_LIST || "scrapers";
+const HOURLY_LIMIT = Number(env.HOURLY_LIMIT || 8000);   // function calls in the last hour before looking for ranges (a normal hour: 500-2,000)
+const DAILY_WARN = Number(env.DAILY_WARN || 70000);      // function calls today (UTC) that are worth an email on their own
+const MIN_RANGE = Number(env.MIN_RANGE || 1000);         // uncached page or /api requests in an hour from one range
+const EXPIRE_DAYS = Number(env.EXPIRE_DAYS || 7);
+const DRY = env.WATCH_DRY === "1";
+const TAG = "watchdog";
+
+async function cf(method, path, body) {
+  const r = await fetch(API + path, { method, headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || j.success === false || (j.errors && j.errors.length && !j.data))
+    throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(j && (j.errors || j)).slice(0, 400)}`);
+  return j;
+}
+const gql = async (query, variables) => (await cf("POST", "/graphql", { query, variables })).data.viewer;
+
+// the range an address belongs to: a.b.0.0/16, or the first 48 bits of an IPv6 address
+function rangeOf(ip) {
+  if (!ip.includes(":")) { const p = ip.split("."); return p.length === 4 ? `${p[0]}.${p[1]}.0.0/16` : null; }
+  let [head, tail] = ip.split("::");
+  const h = head ? head.split(":") : [], t = tail !== undefined && tail ? tail.split(":") : [];
+  const full = tail === undefined ? h : h.concat(Array(8 - h.length - t.length).fill("0"), t);
+  if (full.length !== 8) return null;
+  return full.slice(0, 3).map(x => parseInt(x || "0", 16).toString(16)).join(":") + "::/48";
+}
+
+async function functionCalls(from, to) {
+  const v = await gql(`query($a:String!,$t0:Time!,$t1:Time!){viewer{accounts(filter:{accountTag:$a}){
+    x:pagesFunctionsInvocationsAdaptiveGroups(limit:100,filter:{datetime_geq:$t0,datetime_lt:$t1}){sum{requests}}}}}`,
+    { a: ACCOUNT, t0: from.toISOString(), t1: to.toISOString() });
+  return v.accounts[0].x.reduce((n, g) => n + g.sum.requests, 0);
+}
+
+// requests that reached the site's functions in the window, by range: not verified bots, not answered from the cache,
+// not blocked or challenged, pages and /api answers only (not scripts or pictures)
+async function busyRanges(from, to) {
+  const v = await gql(`query($z:String!,$t0:Time!,$t1:Time!){viewer{zones(filter:{zoneTag:$z}){
+    x:httpRequestsAdaptiveGroups(limit:10000,filter:{datetime_geq:$t0,datetime_lt:$t1,requestSource:"eyeball",verifiedBotCategory:"",
+      cacheStatus_in:["dynamic","miss","expired","bypass"],edgeResponseStatus_lt:400,edgeResponseContentTypeName_in:["html","json"]},
+      orderBy:[count_DESC]){count dimensions{clientIP clientCountryName}}}}}`,
+    { z: ZONE, t0: from.toISOString(), t1: to.toISOString() });
+  const ranges = new Map();
+  for (const g of v.zones[0].x) {
+    const r = rangeOf(g.dimensions.clientIP);
+    if (!r) continue;
+    const e = ranges.get(r) || { range: r, requests: 0, ips: 0, countries: new Set() };
+    e.requests += g.count; e.ips++; e.countries.add(g.dimensions.clientCountryName);
+    ranges.set(r, e);
+  }
+  return [...ranges.values()].sort((a, b) => b.requests - a.requests);
+}
+
+async function listOf() {
+  const lists = (await cf("GET", `/accounts/${ACCOUNT}/rules/lists`)).result;
+  const list = lists.find(l => l.name === LIST_NAME);
+  if (!list) throw new Error(`No "${LIST_NAME}" list in the Cloudflare account (Manage Account > Configurations > Lists)`);
+  const items = [];
+  let cursor = "";
+  do {
+    const j = await cf("GET", `/accounts/${ACCOUNT}/rules/lists/${list.id}/items?per_page=500${cursor ? "&cursor=" + cursor : ""}`);
+    items.push(...j.result);
+    cursor = j.result_info && j.result_info.cursors && j.result_info.cursors.after || "";
+  } while (cursor);
+  return { id: list.id, items };
+}
+
+async function email(subject, text) {
+  if (!env.RESEND_API_KEY || !env.WATCH_EMAIL || DRY) return;
+  const r = await fetch("https://api.resend.com/emails", { method: "POST",
+    headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ from: env.WATCH_FROM || "GameDealTrack <alerts@gamedealtrack.com>", to: [env.WATCH_EMAIL], subject, text }) });
+  if (!r.ok) console.log("Email not sent: " + r.status + " " + (await r.text()).slice(0, 200));
+}
+
+async function main() {
+  if (!TOKEN || !ACCOUNT) { console.log("Secrets CF_WATCH_TOKEN and R2_ACCOUNT_ID are needed."); process.exit(1); }
+  const now = new Date(), hourAgo = new Date(now - 3600e3), midnight = new Date(now.toISOString().slice(0, 10) + "T00:00:00Z");
+  const [hour, today] = await Promise.all([functionCalls(hourAgo, now), functionCalls(midnight, now)]);
+  const report = [`Function calls: ${hour.toLocaleString("en")} in the last hour (limit for action ${HOURLY_LIMIT.toLocaleString("en")}), ` +
+    `${today.toLocaleString("en")} today (UTC) of about 100,000.`];
+
+  // ranges the watchdog added more than EXPIRE_DAYS ago leave the list
+  const list = await listOf();
+  const old = list.items.filter(i => String(i.comment || "").startsWith(TAG) && now - Date.parse(i.created_on) > EXPIRE_DAYS * 864e5);
+  if (old.length) {
+    report.push(`Removed after ${EXPIRE_DAYS} days: ${old.map(i => i.ip).join(", ")}`);
+    if (!DRY) await cf("DELETE", `/accounts/${ACCOUNT}/rules/lists/${list.id}/items`, { items: old.map(i => ({ id: i.id })) });
+  }
+
+  let added = [];
+  if (hour > HOURLY_LIMIT) {
+    const listed = new Set(list.items.map(i => i.ip));
+    const ranges = await busyRanges(hourAgo, now);
+    report.push("Busiest ranges (uncached page and /api requests in the last hour):",
+      ...ranges.slice(0, 10).map(r => `  ${r.range}: ${r.requests} requests from ${r.ips} addresses (${[...r.countries].join(", ")})${listed.has(r.range) ? " [already listed]" : ""}`));
+    added = ranges.filter(r => r.requests >= MIN_RANGE && !listed.has(r.range));
+    if (added.length) {
+      const day = now.toISOString().slice(0, 16).replace("T", " ");
+      report.push(`Added to the "${LIST_NAME}" list (a check page from now on): ${added.map(r => r.range).join(", ")}`);
+      if (!DRY) await cf("POST", `/accounts/${ACCOUNT}/rules/lists/${list.id}/items`,
+        added.map(r => ({ ip: r.range, comment: `${TAG} ${day} UTC: ${r.requests} requests/hour from ${r.ips} addresses (${[...r.countries].join(",")})` })));
+    } else report.push(`No range sent ${MIN_RANGE} or more: the traffic is spread out (look at it in Cloudflare's analytics).`);
+  }
+
+  const text = report.join("\n") + (DRY ? "\n[dry run: nothing changed]" : "");
+  console.log(text);
+  if (env.GITHUB_STEP_SUMMARY) require("fs").appendFileSync(env.GITHUB_STEP_SUMMARY, "```\n" + text + "\n```\n");
+  const alarm = hour > HOURLY_LIMIT || today > DAILY_WARN;
+  if (alarm) {
+    await email(added.length ? `GameDealTrack: ${added.length} scraper range(s) put behind a check` : "GameDealTrack: server function use is high", text);
+    // a failed run is GitHub's own email to the owner
+    process.exitCode = 1;
+  }
+}
+
+if (require.main === module) main().catch(e => { console.error(e.message || e); process.exit(1); });
+module.exports = { rangeOf };
