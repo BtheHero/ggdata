@@ -1,5 +1,5 @@
 {
-  "about": "When the store jobs run (UTC), set by the stores' own times. Read by the Cloudflare Worker that starts them (worker.js), by the hourly check that starts a run it missed (tools/missed-runs.js) and by the report. Times must be on a multiple of 5 minutes: the Worker wakes every 5 minutes. repeat: jobs started every `every` minutes all day (only the Worker reads it).",
+  "about": "When the store jobs run (UTC), set by the stores' own times. Read by the Cloudflare Worker that starts them (worker.js), by the hourly check that starts a run it missed (tools/missed-runs.js) and by the report. Times must be on a multiple of 5 minutes: the Worker wakes every 5 minutes. repeat: jobs started every `every` minutes all day, at `offset` minutes past (only the Worker reads it).",
   "repo": "BtheHero/ggdata",
   "ref": "main",
   "runs": [
@@ -12,6 +12,7 @@
     { "workflow": "playstation.yml", "at": "17:05", "inputs": { "morning": true }, "why": "the light US read for new sales, about 9 AM Pacific" }
   ],
   "repeat": [
-    { "workflow": "traffic-watch.yml", "every": 15, "why": "the traffic watchdog: a scraper can use the site's daily server function allowance in a few hours" }
+    { "workflow": "traffic-watch.yml", "every": 15, "why": "the traffic watchdog: a scraper can use the site's daily server function allowance in a few hours" },
+    { "workflow": "social-queue.yml", "every": 60, "offset": 40, "why": "the social media queue: posts the next waiting post when its slot has come (the slots are at :40); GitHub's own hourly schedule ran it 2-3 times a day, so posts went out in bursts" }
   ]
 }

@@ -64,7 +64,7 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `trigger/`: the Cloudflare Worker `ggdata-trigger` that starts the Xbox, PlayStation and PlayStation sale ends workflows on
   time, at the times in `trigger/plan.json` (set by when the stores start and end their sales). GitHub's own schedule started
   them 40 minutes to 2.5 hours late and sometimes not at all. It also starts the traffic watchdog (`traffic-watch.yml`,
-  `jobs/traffic-watch.js`) every 15 minutes (plan.json's `repeat` list). Deploy with `npx wrangler deploy` in `trigger/`; its secret
+  `jobs/traffic-watch.js`) every 15 minutes and the social queue (`social-queue.yml`) every hour (plan.json's `repeat` list). Deploy with `npx wrangler deploy` in `trigger/`; its secret
   `GITHUB_TOKEN` is a fine-grained token with Actions: Read and write on this repository (`npx wrangler secret put GITHUB_TOKEN`).
   The hourly Missed runs workflow (`tools/missed-runs.js`) starts any planned run the Worker didn't, late but not lost
 

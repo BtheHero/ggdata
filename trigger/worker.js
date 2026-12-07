@@ -3,7 +3,7 @@
 // lost on Dec 3, 2026), so new sales reached the site hours after the stores started them. Cloudflare's cron wakes this
 // Worker every 5 minutes; it asks GitHub to run each workflow in plan.json due at that time (workflow_dispatch,
 // with scheduled: true so the run also posts to social media like a scheduled one). GitHub then starts it within a minute.
-// plan.json's repeat list: jobs started every N minutes all day (the traffic watchdog, every 15).
+// plan.json's repeat list: jobs started every N minutes all day (the traffic watchdog every 15, the social queue hourly).
 // Secret: GITHUB_TOKEN, a fine-grained token with Actions: Read and write on BtheHero/ggdata only.
 // A run this Worker fails to start is started by the hourly "Missed runs" workflow instead (tools/missed-runs.js).
 import plan from "./plan.json";
@@ -25,7 +25,7 @@ async function dispatch(env, run) {
                  "x-github-api-version": "2022-11-28", "user-agent": "ggdata-trigger", "content-type": "application/json" },
       body: JSON.stringify({ ref: plan.ref, inputs }),
     });
-    if (r.ok) { console.log(`started ${run.workflow} ${JSON.stringify(inputs)} (${run.at || "every " + run.every + " min"} UTC: ${run.why})`); return; }
+    if (r.ok) { console.log(`started ${run.workflow} ${JSON.stringify(inputs)} (${run.at || "every " + run.every + " min" + (run.offset ? " at +" + run.offset : "")} UTC: ${run.why})`); return; }
     last = r.status + " " + (await r.text()).slice(0, 300);
     if (r.status < 500 && r.status !== 429) break;   // a wrong token or input won't fix itself
   }
@@ -35,7 +35,7 @@ async function dispatch(env, run) {
 export default {
   async scheduled(event, env, ctx) {
     const now = hhmm(event.scheduledTime), min = new Date(event.scheduledTime).getUTCHours() * 60 + new Date(event.scheduledTime).getUTCMinutes();
-    const due = plan.runs.filter(r => r.at === now).concat((plan.repeat || []).filter(r => min % r.every === 0));
+    const due = plan.runs.filter(r => r.at === now).concat((plan.repeat || []).filter(r => (min - (r.offset || 0)) % r.every === 0));
     if (!due.length) return;
     if (!env.GITHUB_TOKEN) throw new Error("the GITHUB_TOKEN secret is not set");
     const res = await Promise.allSettled(due.map(r => dispatch(env, r)));
