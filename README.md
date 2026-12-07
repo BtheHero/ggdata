@@ -54,6 +54,11 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `.github/workflows/prerender.yml` (Game pages): after each Xbox, PlayStation and Media run, makes every game page in every language
   with the site's own code (gtracker `tools/prerender.mjs`) and uploads them to the bucket's `pages/` folder (`tools/upload-pages.js`),
   where the site serves them from. Secret: `SITE_REPO_TOKEN` (fine-grained token, read access to the gtracker repository's contents)
+- `tools/site-files.js`: smaller copies of each region's price file for the site, made by `tools/upload.js push` whenever a
+  price file changes (only the copies that differ from the bucket's are uploaded; the jobs never download them):
+  `site/<plat>_prices_<code>.json` (without `ed`, `was`, `xwas`, `gap`, which only these jobs read) for the list pages, and
+  `rp/<plat>-<code>/<n>.json`, the region's prices split into 64 groups by the site's `shardOf` of each key, so a game page reads
+  ~15 KB instead of the whole file
 - `seed.js`: copies files the jobs build on from the site's data service
 - `.github/workflows/`: the schedules
 - `trigger/`: the Cloudflare Worker `ggdata-trigger` that starts the Xbox, PlayStation and PlayStation sale ends workflows on
