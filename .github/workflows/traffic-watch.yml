@@ -1,12 +1,15 @@
-# Hourly traffic watchdog for gamedealtrack.com (jobs/traffic-watch.js): when an hour uses unusually many of the free
-# plan's server function calls, the address ranges flooding the site go behind a Cloudflare check page, and the run fails
-# so GitHub emails the owner. Secrets: CF_WATCH_TOKEN (see the script), R2_ACCOUNT_ID; optional RESEND_API_KEY + WATCH_EMAIL.
+# Traffic watchdog for gamedealtrack.com (jobs/traffic-watch.js), every 15 minutes: when an hour uses unusually many of
+# the free plan's server function calls, the address ranges flooding the site go behind a Cloudflare check page, and the
+# run fails so GitHub emails the owner. Started by the Cloudflare Worker in trigger/ (plan.json's repeat list): GitHub's
+# own schedule ran it 2 times in 24 hours. Secrets: CF_WATCH_TOKEN (see the script), R2_ACCOUNT_ID; optional RESEND_API_KEY + WATCH_EMAIL.
 name: Traffic watch
 on:
-  schedule:
-    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
+      scheduled:
+        description: "Started by the Worker on its schedule (acts for real)"
+        type: boolean
+        default: false
       dry:
         description: "Only report, change nothing"
         type: boolean
@@ -31,5 +34,5 @@ jobs:
           CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           WATCH_EMAIL: ${{ secrets.WATCH_EMAIL }}
-          WATCH_DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry && '1' || '' }}
+          WATCH_DRY: ${{ !inputs.scheduled && inputs.dry && '1' || '' }}
         run: node jobs/traffic-watch.js
