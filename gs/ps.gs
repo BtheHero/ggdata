@@ -143,12 +143,22 @@ function psRequest_(operation, variables, locale) {
     headers: { "x-psn-store-locale-override": locale || "en-US", "content-type": "application/json" }
   };
 }
+// Sony tries offers on some accounts only: such a price has a qualification of type USER_IN_EXPERIMENT (Red Dead
+// Redemption 2's Ultimate Edition at 80% off in India and the UK in Dec 2026, "CrossChannel.IPT_PILOT"), and the
+// store shows everyone else the regular price, so the site did list a sale testers couldn't find. Passed to
+// JSON.parse for every price answer: such a price reads as its regular price, as most people see it.
+function psPublic_(key, v) {
+  if (!v || typeof v !== "object" || !Array.isArray(v.qualifications) || !("basePrice" in v || "basePriceValue" in v)) return v;
+  if (!v.qualifications.some(q => q && q.type === "USER_IN_EXPERIMENT")) return v;
+  return Object.assign({}, v, { discountedPrice: v.basePrice, discountedValue: v.basePriceValue, discountText: null,
+    endTime: null, campaignId: null, upsellText: null, qualifications: [] });
+}
 // Parsed `data` of a response, or null (logs why).
 function psData_(res, what) {
   if (!res) return null;
   const code = res.getResponseCode(), text = res.getContentText();
   try {
-    const j = JSON.parse(text);
+    const j = JSON.parse(text, psPublic_);
     // Sony sometimes adds a warning (e.g. "Concept not available") next to usable data: keep the data
     if (code === 200 && j.data && Object.keys(j.data).some(k => j.data[k])) return j.data;
     Logger.log("PlayStation " + what + ": HTTP " + code + " " + JSON.stringify(j.errors || "").slice(0, 200));
@@ -522,7 +532,7 @@ function psFullGames_(list, cache) {
     catch (e) { Logger.log("PlayStation full-game check failed: " + e.message); return; }
     chunk.forEach((c, k) => {
       let d = null;
-      try { const r = res[k]; if (r && r.getResponseCode() === 200) d = JSON.parse(r.getContentText()).data; } catch (e) {}
+      try { const r = res[k]; if (r && r.getResponseCode() === 200) d = JSON.parse(r.getContentText(), psPublic_).data; } catch (e) {}
       const prods = ((((d || {}).conceptRetrieve || {}).selectableProducts || {}).purchasableProducts) || [];
       // (a free "full game" on a paid game's page is a starter or trial: Train Sim World 7's Free Starter Edition)
       const paid = p => { const pr = p.price || {}; return !pr.isFree && (psPrice_(pr.basePrice) || 0) > 0; };
