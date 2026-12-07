@@ -1,18 +1,24 @@
-// Traffic watchdog for gamedealtrack.com (run hourly by .github/workflows/traffic-watch.yml).
+// Traffic watchdog for gamedealtrack.com (run every 15 minutes by .github/workflows/traffic-watch.yml, which the Cloudflare
+// Worker in trigger/ starts: GitHub's own schedule ran it 2 times in 24 hours).
 //
 // The site runs on Cloudflare Pages' free plan: every /api call and game page that Cloudflare's cache can't answer runs a
 // server function, and the plan allows about 100,000 a day. Scrapers posing as browsers have used most of that in a few
 // hours (Dec 4: 55,000 game pages from home connections in Latin America; Dec 6: ~60,000 an hour from Singapore cloud
 // servers), and when it runs out, /api, the game pages and the Android app stop working until midnight UTC.
 //
-// Each hour: if the last hour used more than HOURLY_LIMIT function calls, the address ranges (IPv4 /16, IPv6 /48) that
+// Each run: if the last hour used more than HOURLY_LIMIT function calls, the address ranges (IPv4 /16, IPv6 /48) that
 // sent at least MIN_RANGE uncached page or /api requests in that hour go into the account's "scrapers" IP list. The
 // Cloudflare rule "Cloud and hosting networks" gives everything in that list a check page: people pass it once, scripts
 // don't. No person makes 1,000 page requests an hour, and the site's real visitors make a few hundred a day in all, so a
 // range that busy is a scraper. Ranges the watchdog added leave the list after EXPIRE_DAYS (ranges added by hand stay).
 //
-// When it adds ranges, or the day's function calls pass DAILY_WARN, the run fails (GitHub emails a failed scheduled run
-// to the repository's owner) and, with RESEND_API_KEY and WATCH_EMAIL set, sends an email too.
+// It also watches the free plan's 1,000 KV writes a day (functions/api.js keeps the shared /api data in KV): scrapers used
+// them all on Dec 6, and Cloudflare then refuses writes until midnight UTC.
+//
+// It alerts when it adds ranges, or when since the last run (RUN_MIN minutes before) the last hour's function calls went
+// over HOURLY_LIMIT, the day's went over DAILY_WARN, or the day's KV writes went over KV_WARN: only when something changes,
+// so a busy day isn't an email every 15 minutes. An alert fails the run (GitHub emails a failed run to whoever started it,
+// and to the owner) and, with RESEND_API_KEY and WATCH_EMAIL set, sends an email too.
 //
 // Secrets: CF_WATCH_TOKEN, a Cloudflare API token with Account > Account Analytics: Read, Account > Account Filter Lists:
 // Edit and Zone > Analytics: Read (gamedealtrack.com); R2_ACCOUNT_ID (the Cloudflare account, already set for the bucket).
@@ -25,6 +31,8 @@ const HOURLY_LIMIT = Number(env.HOURLY_LIMIT || 8000);   // function calls in th
 const DAILY_WARN = Number(env.DAILY_WARN || 70000);      // function calls today (UTC) that are worth an email on their own
 const MIN_RANGE = Number(env.MIN_RANGE || 1000);         // uncached page or /api requests in an hour from one range
 const EXPIRE_DAYS = Number(env.EXPIRE_DAYS || 7);
+const KV_WARN = Number(env.KV_WARN || 700);              // KV writes today (UTC): the free plan blocks them after 1,000
+const RUN_MIN = Number(env.RUN_MIN || 15);               // minutes between runs (trigger/plan.json)
 const DRY = env.WATCH_DRY === "1";
 const TAG = "watchdog";
 
@@ -51,6 +59,13 @@ function rangeOf(ip) {
 async function functionCalls(from, to) {
   const v = await gql(`query($a:String!,$t0:Time!,$t1:Time!){viewer{accounts(filter:{accountTag:$a}){
     x:pagesFunctionsInvocationsAdaptiveGroups(limit:100,filter:{datetime_geq:$t0,datetime_lt:$t1}){sum{requests}}}}}`,
+    { a: ACCOUNT, t0: from.toISOString(), t1: to.toISOString() });
+  return v.accounts[0].x.reduce((n, g) => n + g.sum.requests, 0);
+}
+
+async function kvWrites(from, to) {
+  const v = await gql(`query($a:String!,$t0:Time!,$t1:Time!){viewer{accounts(filter:{accountTag:$a}){
+    x:kvOperationsAdaptiveGroups(limit:100,filter:{datetime_geq:$t0,datetime_lt:$t1,actionType:"write"}){sum{requests}}}}}`,
     { a: ACCOUNT, t0: from.toISOString(), t1: to.toISOString() });
   return v.accounts[0].x.reduce((n, g) => n + g.sum.requests, 0);
 }
@@ -99,9 +114,20 @@ async function email(subject, text) {
 async function main() {
   if (!TOKEN || !ACCOUNT) { console.log("Secrets CF_WATCH_TOKEN and R2_ACCOUNT_ID are needed."); process.exit(1); }
   const now = new Date(), hourAgo = new Date(now - 3600e3), midnight = new Date(now.toISOString().slice(0, 10) + "T00:00:00Z");
-  const [hour, today] = await Promise.all([functionCalls(hourAgo, now), functionCalls(midnight, now)]);
-  const report = [`Function calls: ${hour.toLocaleString("en")} in the last hour (limit for action ${HOURLY_LIMIT.toLocaleString("en")}), ` +
-    `${today.toLocaleString("en")} today (UTC) of about 100,000.`];
+  // the same numbers as of the last run, to alert only when one has just gone over its line
+  const prev = new Date(now - RUN_MIN * 60e3), sameDay = prev > midnight;
+  const [hour, hourBefore, today, todayBefore, kv, kvBefore] = await Promise.all([
+    functionCalls(hourAgo, now), functionCalls(new Date(prev - 3600e3), prev),
+    functionCalls(midnight, now), sameDay ? functionCalls(midnight, prev) : 0,
+    kvWrites(midnight, now), sameDay ? kvWrites(midnight, prev) : 0]);
+  const n = x => x.toLocaleString("en");
+  const report = [`Function calls: ${n(hour)} in the last hour (limit for action ${n(HOURLY_LIMIT)}), ${n(today)} today (UTC) of about 100,000.`,
+    `KV writes: ${n(kv)} today of 1,000 (warning at ${n(KV_WARN)}).`];
+  const crossed = [];
+  if (hour > HOURLY_LIMIT && hourBefore <= HOURLY_LIMIT) crossed.push(`the last hour went over ${n(HOURLY_LIMIT)} function calls`);
+  if (today > DAILY_WARN && todayBefore <= DAILY_WARN) crossed.push(`today went over ${n(DAILY_WARN)} function calls`);
+  if (kv > KV_WARN && kvBefore <= KV_WARN) crossed.push(`today went over ${n(KV_WARN)} KV writes: at 1,000, uncached /api answers can't be kept until midnight UTC`);
+  if (crossed.length) report.push("Just now: " + crossed.join("; ") + ".");
 
   // ranges the watchdog added more than EXPIRE_DAYS ago leave the list
   const list = await listOf();
@@ -129,10 +155,11 @@ async function main() {
   const text = report.join("\n") + (DRY ? "\n[dry run: nothing changed]" : "");
   console.log(text);
   if (env.GITHUB_STEP_SUMMARY) require("fs").appendFileSync(env.GITHUB_STEP_SUMMARY, "```\n" + text + "\n```\n");
-  const alarm = hour > HOURLY_LIMIT || today > DAILY_WARN;
+  const alarm = added.length || crossed.length;
   // (a dry run, started by hand, only reports: it neither emails nor fails)
   if (alarm && !DRY) {
-    await email(added.length ? `GameDealTrack: ${added.length} scraper range(s) put behind a check` : "GameDealTrack: server function use is high", text);
+    await email(added.length ? `GameDealTrack: ${added.length} scraper range(s) put behind a check`
+      : kv > KV_WARN && kvBefore <= KV_WARN ? "GameDealTrack: KV writes are running out" : "GameDealTrack: server function use is high", text);
     // a failed run is GitHub's own email to the owner
     process.exitCode = 1;
   }

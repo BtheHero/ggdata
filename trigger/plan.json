@@ -1,5 +1,5 @@
 {
-  "about": "When the store jobs run (UTC), set by the stores' own times. Read by the Cloudflare Worker that starts them (worker.js), by the hourly check that starts a run it missed (tools/missed-runs.js) and by the report. Times must be on a multiple of 5 minutes: the Worker wakes every 5 minutes.",
+  "about": "When the store jobs run (UTC), set by the stores' own times. Read by the Cloudflare Worker that starts them (worker.js), by the hourly check that starts a run it missed (tools/missed-runs.js) and by the report. Times must be on a multiple of 5 minutes: the Worker wakes every 5 minutes. repeat: jobs started every `every` minutes all day (only the Worker reads it).",
   "repo": "BtheHero/ggdata",
   "ref": "main",
   "runs": [
@@ -10,5 +10,8 @@
     { "workflow": "playstation.yml", "at": "11:05", "why": "the full PlayStation read with every region, about 3 AM Pacific" },
     { "workflow": "ps-ends.yml", "at": "15:05", "why": "PlayStation sales end at 14:59 UTC in East and South-East Asia" },
     { "workflow": "playstation.yml", "at": "17:05", "inputs": { "morning": true }, "why": "the light US read for new sales, about 9 AM Pacific" }
+  ],
+  "repeat": [
+    { "workflow": "traffic-watch.yml", "every": 15, "why": "the traffic watchdog: a scraper can use the site's daily server function allowance in a few hours" }
   ]
 }
