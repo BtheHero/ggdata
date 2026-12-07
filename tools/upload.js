@@ -51,13 +51,16 @@ if (process.argv[2] === "snapshot") {
   const stage = path.join(path.dirname(DATA), ".upload");
   fs.rmSync(stage, { recursive: true, force: true });
   changed.forEach(f => { const to = path.join(stage, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(DATA, f), to); });
-  // the site's copies of the region price files that changed (staged only: they aren't kept in data/, and the jobs don't
-  // download them): those that differ from the bucket's. A price file the bucket has no site copy of yet gets them too, changed or not.
-  const sources = files(DATA).filter(f => siteFiles.isSource(f)), remote = sources.length ? remoteSums(["site/", "rp/"]) : {};
-  const todo = sources.filter(f => changed.includes(f) || !remote[siteFiles.markerOf(f)]);
+  // the site's copies of the region price files that changed, or of every region of a store whose deals changed (staged only:
+  // they aren't kept in data/, and the jobs don't download them): those that differ from the bucket's. A price file the bucket
+  // has no newest copy of yet (markerOf) gets them too, changed or not.
+  const all = files(DATA), prices = all.filter(f => siteFiles.isPriceFile(f)), remote = prices.length ? remoteSums(["site/", "rp/"]) : {};
+  const todo = [...new Set(all.filter(f => siteFiles.isSource(f) && changed.includes(f)).flatMap(f => siteFiles.priceFilesOf(f, prices))
+    .concat(prices.filter(f => !remote[siteFiles.markerOf(f)] && all.includes(siteFiles.salesOf(f)))))];   // (a job without the deals file can't make them)
+  const read = f => { try { return fs.readFileSync(path.join(DATA, f), "utf8"); } catch (e) { return null; } };
   let derived = 0;
   todo.forEach(f => {
-    const out = siteFiles.derive(f, fs.readFileSync(path.join(DATA, f), "utf8"));
+    const out = siteFiles.derive(f, fs.readFileSync(path.join(DATA, f), "utf8"), read);
     Object.keys(out).forEach(k => {
       if (remote[k] === crypto.createHash("md5").update(out[k]).digest("hex")) return;
       const to = path.join(stage, k);
@@ -66,7 +69,7 @@ if (process.argv[2] === "snapshot") {
       derived++;
     });
   });
-  if (todo.length) console.log("Site copies of " + todo.length + " files: " + derived + " changed");
+  if (todo.length) console.log("Site copies of " + todo.length + " price files: " + derived + " changed");
   if (changed.length || derived) aws(["s3", "sync", stage, BUCKET, "--content-type", "application/json"]);
   console.log("Uploaded " + changed.length + " changed files" + (changed.length ? ": " + changed.slice(0, 12).join(", ") + (changed.length > 12 ? "…" : "") : ""));
   // for the report (tools/report.js): the changes by folder, and the files that are new

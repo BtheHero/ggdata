@@ -58,7 +58,8 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   price file changes (only the copies that differ from the bucket's are uploaded; the jobs never download them):
   `site/<plat>_prices_<code>.json` (without `ed`, `was`, `xwas`, `gap`, which only these jobs read) for the list pages, and
   `rp/<plat>-<code>/<n>.json`, the region's prices split into 64 groups by the site's `shardOf` of each key, so a game page reads
-  ~15 KB instead of the whole file; and `site/<plat>_top.json`, the first 120 deals by rank, the deals page's first screen
+  ~15 KB instead of the whole file; and `site/<plat>_top_<code>.json`, the deals page's first screen in that region (its first 120 deals, with
+  their prices), so the page shows it while the whole lists load. Made again when the region's prices or the store's deals change
 - `seed.js`: copies files the jobs build on from the site's data service
 - `.github/workflows/`: the schedules
 - `trigger/`: the Cloudflare Worker `ggdata-trigger` that starts the Xbox, PlayStation and PlayStation sale ends workflows on
