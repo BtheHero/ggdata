@@ -4,7 +4,7 @@
 //   node tools/upload.js push       at the end: uploads the files that are new or changed since the snapshot, and
 //                                   merges _props.json (which file is which) with the bucket's current copy:
 //                                   the keys this job added or changed win, everyone else's stay.
-//                                   A region's price file that changed also gets its smaller copies for the site made again
+//                                   A region's price file or a store's deals that changed also get their smaller copies for the site made again
 //                                   (tools/site-files.js); only those that came out different are uploaded.
 // Needs R2 (endpoint) and the AWS_* keys in the environment, like the aws commands in the workflows.
 const fs = require("fs"), path = require("path"), crypto = require("crypto"), { execFileSync } = require("child_process");
@@ -53,10 +53,10 @@ if (process.argv[2] === "snapshot") {
   changed.forEach(f => { const to = path.join(stage, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(DATA, f), to); });
   // the site's copies of the region price files that changed (staged only: they aren't kept in data/, and the jobs don't
   // download them): those that differ from the bucket's. A price file the bucket has no site copy of yet gets them too, changed or not.
-  const prices = files(DATA).filter(f => siteFiles.isPriceFile(f)), remote = prices.length ? remoteSums(["site/", "rp/"]) : {};
-  const priceChanged = prices.filter(f => changed.includes(f) || !remote["site/" + f]);
+  const sources = files(DATA).filter(f => siteFiles.isSource(f)), remote = sources.length ? remoteSums(["site/", "rp/"]) : {};
+  const todo = sources.filter(f => changed.includes(f) || !remote[siteFiles.markerOf(f)]);
   let derived = 0;
-  priceChanged.forEach(f => {
+  todo.forEach(f => {
     const out = siteFiles.derive(f, fs.readFileSync(path.join(DATA, f), "utf8"));
     Object.keys(out).forEach(k => {
       if (remote[k] === crypto.createHash("md5").update(out[k]).digest("hex")) return;
@@ -66,7 +66,7 @@ if (process.argv[2] === "snapshot") {
       derived++;
     });
   });
-  if (priceChanged.length) console.log("Site copies of " + priceChanged.length + " price files: " + derived + " changed");
+  if (todo.length) console.log("Site copies of " + todo.length + " files: " + derived + " changed");
   if (changed.length || derived) aws(["s3", "sync", stage, BUCKET, "--content-type", "application/json"]);
   console.log("Uploaded " + changed.length + " changed files" + (changed.length ? ": " + changed.slice(0, 12).join(", ") + (changed.length > 12 ? "…" : "") : ""));
   // for the report (tools/report.js): the changes by folder, and the files that are new

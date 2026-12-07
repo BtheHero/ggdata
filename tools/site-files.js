@@ -1,4 +1,4 @@
-// Smaller copies of each region's price file, for the site's pages (tools/upload.js writes them whenever a price file changes):
+// Smaller copies of the data files, for the site's pages (tools/upload.js writes them whenever their data file changes):
 //
 //   site/<xbox|ps>_prices_<code>.json   the price file without what only these jobs read (ed, was, xwas, gap: about a third
 //                                       of a PlayStation file). The site's list pages read this one.
@@ -6,10 +6,14 @@
 //                                       falls in group n (of 64, by the site's shardOf: lib/gamepage.js, gs/gamepages.gs
 //                                       shardOf_ on the key in capitals). A game page reads only the groups of its own games
 //                                       (~15 KB each) instead of the whole file (1.4 MB compressed for a PlayStation region).
+//   site/<xbox|ps>_top.json             from the store's deals (<plat>_sales.json): its first TOP deals by rank, the deals page's
+//                                       default order, so the page can show its first screen (~20 KB) while the whole list
+//                                       (~800 KB for PlayStation) loads.
 //
-// Nothing here has a time in it, so a group whose games' prices didn't change comes out the same, and isn't uploaded again.
+// The price copies have no time in them, so a group whose games' prices didn't change comes out the same, and isn't uploaded again.
 const SHARDS = 64;
-const PRICE_FILE = /^(xbox|ps)_prices_([A-Z]{2})\.json$/;
+const PRICE_FILE = /^(xbox|ps)_prices_([A-Z]{2})\.json$/, SALES_FILE = /^(xbox|ps)_sales\.json$/;
+const TOP = 120;   // (the page shows 48; the rest stand in for add-ons and sales that end before the next update, which it leaves out)
 const JOBS_ONLY = ["ed", "was", "xwas", "gap"];
 
 function shardOf(key) {
@@ -19,10 +23,13 @@ function shardOf(key) {
   return h % SHARDS;
 }
 
-const isPriceFile = rel => PRICE_FILE.test(rel);
+// the data files the site's copies are made from, and for each the copy whose absence in the bucket means none were made yet
+const isSource = rel => PRICE_FILE.test(rel) || SALES_FILE.test(rel);
+const markerOf = rel => "site/" + rel.replace(/_sales\.json$/, "_top.json");
 
-// The site's files made from one price file (its path in data/, and its text): {path in data/: text}, or {} if it can't be read
+// The site's files made from one data file (its path in data/, and its text): {path in data/: text}, or {} if it can't be read
 function derive(rel, text) {
+  if (SALES_FILE.test(rel)) return deriveTop(rel, text);
   const m = PRICE_FILE.exec(rel);
   let d = null;
   try { d = JSON.parse(text); } catch (e) {}
@@ -45,4 +52,14 @@ function derive(rel, text) {
   return out;
 }
 
-module.exports = { SHARDS, shardOf, isPriceFile, derive };
+// The deals page's first screen: the first TOP deals by rank (each with its rank, so the page orders them as it does the whole list)
+function deriveTop(rel, text) {
+  let d = null;
+  try { d = JSON.parse(text); } catch (e) {}
+  if (!d || !Array.isArray(d.games)) return {};
+  const games = d.games.map((g, i) => Object.assign({}, g, { rank: g.rank != null ? +g.rank : i }))
+    .map((g, i) => [g, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).slice(0, TOP).map(x => x[0]);
+  return { [markerOf(rel)]: JSON.stringify({ updatedAt: d.updatedAt, platform: d.platform, count: d.count, games }) };
+}
+
+module.exports = { SHARDS, shardOf, isSource, markerOf, derive };
