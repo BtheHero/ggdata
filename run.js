@@ -134,9 +134,12 @@ function fillRegionGaps(code) {
     const g = gaps[id];
     if (have[id]) { delete gaps[id]; return; }   // the region's own list has it now
     if (g[2] && now - g[2] > 30 * 864e5) { delete gaps[id]; return; }
-    if (g[0] === null) { na.push(id); delete rf.prices[id]; }
-    else if (g[3] && g[3] <= now) { rf.prices[id] = [g[1], g[1], 1e6, 0]; gap.push(id); }   // its sale has ended since
-    else { rf.prices[id] = [g[0], g[1], 1e6, g[1] > g[0] ? Math.round((1 - g[0] / g[1]) * 100) : 0]; gap.push(id); if (g[3]) rf.ends[id] = g[3]; }
+    if (g[0] === null) { na.push(id); delete rf.prices[id]; return; }
+    // (a store can ask more than its own "regular" price: Australia's A$2.05 add-ons with an MSRP of A$1.99. The regular
+    // price is then the price, not one the site would show crossed out below it)
+    const reg = Math.max(g[0], g[1]);
+    if (g[3] && g[3] <= now) { rf.prices[id] = [reg, reg, 1e6, 0]; gap.push(id); }   // its sale has ended since
+    else { rf.prices[id] = [g[0], reg, 1e6, reg > g[0] ? Math.round((1 - g[0] / reg) * 100) : 0]; gap.push(id); if (g[3]) rf.ends[id] = g[3]; }
   });
   Object.keys(rf.ends).forEach(id => { if (!rf.prices[id] || rf.ends[id] <= now) delete rf.ends[id]; });
   rf.na = na;

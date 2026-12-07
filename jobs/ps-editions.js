@@ -56,6 +56,10 @@ const parseId = id => { const m = String(id || "").match(/^([A-Z]{2}\d{4})-([A-Z
 // us, here: [[product id, name key, kind, platforms, regular price, ...]]. Returns Map {US product id: edition here}.
 function psMatchEditions_(us, here) {
   const m = new Map(), used = new Set();
+  // free demos and trials aren't editions: one store listing a demo and the other not made their counts differ (Trials
+  // Fusion: the base game, the Awesome MAX Edition and the demo in the US, two editions in Korea), so nothing was paired
+  // (they still pair by product, store code or name, like any edition)
+  const demo = e => !(Number(e[4]) > 0) && /(demo|trial|beta|playtest)/.test(e[1] || "");
   const take = (u, h) => { m.set(u[0], h); used.add(h); };
   const free = () => here.filter(h => !used.has(h));
   // the same product (the stores of the Americas share most); the same name for the same kind and platforms, when
@@ -77,16 +81,25 @@ function psMatchEditions_(us, here) {
   // the same kind for the same platforms: by name, else the only one each store has, else in regular price order
   // (names that can't be compared: other scripts)
   const groups = {};
-  us.filter(u => !m.has(u[0])).forEach(u => { const g = u[2] + "|" + u[3]; (groups[g] = groups[g] || []).push(u); });
+  us.filter(u => !m.has(u[0]) && !demo(u)).forEach(u => { const g = u[2] + "|" + u[3]; (groups[g] = groups[g] || []).push(u); });
   Object.keys(groups).forEach(g => {
-    const left = () => free().filter(h => h[2] + "|" + h[3] === g);
+    const left = () => free().filter(h => !demo(h) && h[2] + "|" + h[3] === g);
     groups[g].forEach(u => { if (!u[1]) return; const hs = left().filter(h => h[1] === u[1]); if (hs.length === 1) take(u, hs[0]); });
     const uu = groups[g].filter(u => !m.has(u[0])), hh = left();
+    // one edition the US store sells twice (two products, one name: Heavenly Bodies) and this store once: both are it
+    if (uu.length > 1 && hh.length === 1 && uu.every(u => u[1] && u[1] === uu[0][1])) { uu.forEach(u => m.set(u[0], hh[0])); used.add(hh[0]); return; }
     if (!uu.length || uu.length !== hh.length) return;
     if (uu.length > 1 && uu.concat(hh).every(x => x[1])) return;   // several, all named, none alike: not the same editions
     const byPrice = (a, b) => (a[4] || 0) - (b[4] || 0);
     uu.sort(byPrice); hh.sort(byPrice);
     uu.forEach((u, i) => take(u, hh[i]));
+  });
+  // a name partly in this store's own language, the rest of it the US one's end or start ("ウォーハンマー：Chaosbane" for
+  // "Warhammer: Chaosbane"): of the same kind for the same platforms, when only these two are alike that way
+  const part = (a, b) => b.length >= 6 && a.length > b.length && (a.endsWith(b) || a.startsWith(b));
+  us.filter(u => !m.has(u[0]) && u[1]).forEach(u => {
+    const hs = free().filter(h => h[1] && h[2] === u[2] && h[3] === u[3] && part(u[1], h[1]));
+    if (hs.length === 1 && us.filter(o => o[1] && o[2] === u[2] && o[3] === u[3] && part(o[1], hs[0][1])).length === 1) take(u, hs[0]);
   });
   // the same name, sold as another kind of game ("… Full Game" sold as a bundle) or for other platforms (one product
   // for PS4 and PS5 here, one each there)
@@ -262,7 +275,9 @@ function psEditionLookups(code, opts) {
       let same = false;   // the game's editions have the same store codes in both stores: its add-ons' too
       m.forEach((h, uid) => { const a1 = parseId(uid), b = parseId(h[0]); if (a1 && b) { titles.push([a1.title, b.prefix + "-" + b.title]); if (a1.label === b.label) same = true; } });
       const ids = [].concat(titles.filter(t => t[0] === u.title), titles.filter(t => t[1].slice(7, 11) === u.title.slice(0, 4)), titles)
-        .map(t => t[1] + "-" + u.label).concat([g.pid]).filter((x1, i, arr) => arr.indexOf(x1) === i).slice(0, 4);   // (the stores of the Americas share ids)
+        .map(t => t[1] + "-" + u.label).concat([g.pid]).filter((x1, i, arr) => arr.indexOf(x1) === i)
+        // (only the add-on for the same console: a PS5 game's add-on was priced as its PS4 one's where the PS5 one isn't sold)
+        .filter(x1 => x1.slice(7, 11) === u.title.slice(0, 4)).slice(0, 4);   // (the stores of the Americas share ids)
       want.push([g.pid, ids, same]);
     });
     const left = Math.max(0, max - order.length);

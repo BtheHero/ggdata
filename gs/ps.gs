@@ -72,7 +72,7 @@ function psQueryLocale_(code) { return PS_EN[code] || PS_REGIONS[code]; }
 // PlayStation Hits", "… English
 // Ver."): a second way to match a store's deal to the US one, used only when it names a single US deal (psLooseMap_).
 // (Language lists in brackets and "PS4 & PS5" are already left out of the key: cleanTitle_.)
-const PS_LOOSE = /(fullgame|playstationhits|digitalversion|digitaledition|digital|englishversion|englishver|chineseenglishversion|englishchineseversion|chineseversion|asiaversion|asianversion)+$/;
+const PS_LOOSE = /(fullgame|standardedition|normaledition|playstationhits|digitalversion|digitaledition|digital|englishversion|englishver|chineseenglishversion|englishchineseversion|chineseversion|asiaversion|asianversion)+$/;
 function psLooseKey_(key) {
   return String(key || "").replace(/^t:([^|]*)/, (m, n) => "t:" + (n.replace(PS_LOOSE, "") || n));
 }
@@ -110,6 +110,24 @@ const psKindName_ = c => String(c || "").toLowerCase().split("_").filter(Boolean
 function psDealKey_(p) {
   const t = norm_(cleanTitle_(p.name));
   return t ? "t:" + t + "|" + (p.storeDisplayClassification || "") + "|" + (p.platforms || []).slice().sort().join("+") : String(p.id);
+}
+// The same with the whole name: psDealKey_ leaves out the edition words and what's in brackets, so two editions on sale
+// can get one key ("RIDE 3" and "RIDE 3 - Gold Edition", "Ghost Recon Breakpoint Deluxe Edition" and "… Gold Edition"),
+// and then every other region showed both at one edition's price. Those deals get this key instead (psUniqueKeys_), and
+// another store's deals are matched to them by it (exportPsRegion_).
+function psWholeNameKey_(p) {
+  const t = norm_(psName_(p.name).replace(/\s*[-–:|]?\s*\b(PS4|PS5)\b(\s*(&|and|\/|\+)\s*(PS4|PS5)\b)?\s*$/i, ""));
+  return t ? "t:" + t + "|" + (p.storeDisplayClassification || "") + "|" + (p.platforms || []).slice().sort().join("+") : String(p.id);
+}
+// US deals that share a key: each gets its whole name's (psWholeNameKey_, kept as g._fk until now), else (still alike) its own
+// product id, so each edition keeps its own price everywhere.
+function psUniqueKeys_(games) {
+  const count = () => { const n = Object.create(null); games.forEach(g => { n[g.key] = (n[g.key] || 0) + 1; }); return n; };
+  let n = count(), moved = 0;
+  games.forEach(g => { if (n[g.key] > 1 && g._fk) { g.key = g._fk; moved++; } });
+  n = count();
+  games.forEach(g => { if (n[g.key] > 1) g.key = String(g.productId); delete g._fk; });
+  if (moved) console.log("PlayStation deals that shared a key with another edition: " + moved);
 }
 
 // ---------- Requests ----------
@@ -676,7 +694,7 @@ function exportPlayStation_(opts) {
     // Only real discounts open to everyone: no PS Plus-only prices, no "same price" entries
     if (base === null || price === null || !(price < base) || p.price.isTiedToSubscription || p.price.isExclusive) { skipped++; return; }
     games.push({
-      productId: p.id, key: psDealKey_(p), rank: i + 1, pc: false,
+      productId: p.id, key: psDealKey_(p), _fk: psWholeNameKey_(p), rank: i + 1, pc: false,
       title: psName_(p.name), publisher: null, kind: p.localizedStoreDisplayClassification || "",
       platforms: p.platforms || [],
       msrp: base, price: price, discountPercent: Math.round((1 - price / base) * 100),
@@ -687,6 +705,7 @@ function exportPlayStation_(opts) {
   });
   console.log("PlayStation games on sale: " + games.length + " (" + skipped + " skipped: PS Plus-only or no real discount)" + psAt_(startTime));
   psMergeVersions_(games);
+  psUniqueKeys_(games);
 
   // 2. Store rankings and newest releases (concepts = one entry per game)
   const top = (s, n) => psGrid_(PS_ALL_GAMES, { name: s, isAscending: false }, n || 40).items;
@@ -760,13 +779,13 @@ function exportPlayStation_(opts) {
   });
 
   // PS Plus member deals (psMemberPrice_), for the home page's row and the PS Plus page
-  try { psMemberDeals_(deals.items, cache, now); } catch (e) { Logger.log("PlayStation member deals failed: " + e.message); }
+  try { psMemberDeals_(deals.items, cache, now, games); } catch (e) { Logger.log("PlayStation member deals failed: " + e.message); }
 
   // release dates of the store pages out around now: the game's own, not an early-access edition's
   try { psConceptReleases_(byRelease, cache, deadline + 5 * 60 * 1000); } catch (e) { Logger.log("PlayStation release dates failed: " + e.message); }
 
   // 4. Price history: all-time lows and newest discounts
-  try { psUpdateHistory_(games, seen); } catch (e) { Logger.log("PlayStation history failed: " + e.message); }
+  try { psUpdateHistory_(games, seen, cache.offers); } catch (e) { Logger.log("PlayStation history failed: " + e.message); }
 
   saveJsonToDrive_({ updatedAt: new Date().toISOString(), platform: "ps", count: games.length, games: games, dups: PS_DUPS },
                    "ps_sales.json", "PS_JSON_FILE_ID");
@@ -790,8 +809,9 @@ function exportPlayStation_(opts) {
 // PS Plus catalog: a member deal doesn't make a game a PS Plus game (the site lists them on their own). Each region's
 // own members' prices are in its price file (exportPsRegion_: `mem`).
 const PS_MEMBERS_MAX = 600;
-function psMemberDeals_(items, cache, now) {
-  const out = [], seen = Object.create(null);
+function psMemberDeals_(items, cache, now, deals) {
+  const out = [], seen = Object.create(null), keys = Object.create(null);
+  (deals || []).forEach(g => { keys[g.productId] = g.key; });   // (a deal's own key: psUniqueKeys_)
   items.forEach((p, i) => {
     if (!p || !p.id || seen[p.id] || !psIsGame_(p.storeDisplayClassification)) return;
     seen[p.id] = true;
@@ -799,7 +819,7 @@ function psMemberDeals_(items, cache, now) {
     if (!m || out.length >= PS_MEMBERS_MAX) return;
     const d = cache.details[p.id], o = cache.offers[p.id];
     out.push({
-      productId: p.id, key: psDealKey_(p), rank: i + 1, title: psName_(p.name), publisher: (d && d.pub) || null,
+      productId: p.id, key: keys[p.id] || psDealKey_(p), rank: i + 1, title: psName_(p.name), publisher: (d && d.pub) || null,
       kind: p.localizedStoreDisplayClassification || "", platforms: p.platforms || [],
       msrp: m.base, price: m.member, pub: m.pub, currency: "USD", image: psImage_(p.media), sq: psSquare_(p.media),
       url: PS_STORE + "product/" + p.id, genres: (d && d.gen) || [], released: (d && d.rel) || null,
@@ -962,7 +982,7 @@ function psStarRatings_(ids, cache, until, max) {
 }
 
 // Same idea as the Xbox history: price changes per game. Games that left the sale list go back to full price.
-function psUpdateHistory_(games, onSale) {
+function psUpdateHistory_(games, onSale, offers) {
   const today = psDay_(Date.now());
   const data = psReadJson_("PS_HISTORY_FILE_ID", null) || { since: today, h: {}, b: {} };
   data.b = data.b || {};
@@ -979,6 +999,10 @@ function psUpdateHistory_(games, onSale) {
   Object.keys(data.h).forEach(id => {
     if (onSale[id] || data.c[id]) return;   // (whole games from the full list: psConceptHistory_ keeps their price)
     const list = data.h[id], last = list[list.length - 1], base = data.b[id];
+    // (not when its sale is known to go on at this price: the store's deal list, read page by page while it reorders,
+    // sometimes misses a deal for one run, and its history showed the sale ending and starting again the next day)
+    const o = offers && offers[id];
+    if (o && o.end > Date.now() && last && samePrice_(last[1], o.price)) return;
     if (base && last && last[1] < base - 0.02) list.push([today, base]);   // sale over: back to full price
   });
   data.updated = today;
@@ -1246,7 +1270,7 @@ function exportPsRegion_(code, startTime) {
   const usByCode = {}, usAll = new Set();
   (psReadJson_("PS_JSON_FILE_ID", { games: [] }).games || []).forEach(g => { if (g.key) usAll.add(g.key); const c = psCodeKey_(g.productId); if (c && g.key && !usByCode[c]) usByCode[c] = g.key; });
   const usLoose = psLooseMap_(usAll);
-  const keyOf = p => { const k = psDealKey_(p); return usByCode[psCodeKey_(p.id)] || (usAll.has(k) ? k : usLoose[psLooseKey_(k)]) || k; };
+  const keyOf = p => { const k = psDealKey_(p), fk = psWholeNameKey_(p); return usByCode[psCodeKey_(p.id)] || (usAll.has(fk) ? fk : usAll.has(k) ? k : usLoose[psLooseKey_(k)]) || k; };
   const prices = {}, sale = [];
   const mem = {};   // PS Plus member deals, games only: {key: [members' price, regular price, everyone's price]} (psMemberDeals_)
   let rank = 0;
