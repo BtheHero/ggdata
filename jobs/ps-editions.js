@@ -37,6 +37,13 @@ function load(code) {
   try { d = JSON.parse(fs.readFileSync(path.join(dir(), code + ".json"), "utf8")); } catch (e) {}
   d = d || {};
   d.c = d.c || {}; d.a = d.a || {}; d.pc = d.pc || {}; d.names = d.names || {}; d.af = d.af || {};
+  // (once: the sale prices kept before experiment-only offers were read as regular prices, psPublic_, are asked again
+  // soon rather than at their weekly recheck)
+  if (!d.pub) {
+    Object.keys(d.c).forEach(id => { const x = d.c[id]; if (x[1] && x[1].some(e => Number(e[5]) < Number(e[4]))) x[0] = 0; });
+    Object.keys(d.a).forEach(id => { const x = d.a[id]; if (Number(x[2]) < Number(x[3])) x[0] = 0; });
+    d.pub = 1;
+  }
   return d;
 }
 function save(code, d) {
@@ -115,7 +122,7 @@ function psMatchEditions_(us, here) {
 // One store's answer for a game: its editions, null (not sold there), or undefined (no answer: asked again later)
 function editionsOf_(res, withFeatures) {
   let j = null;
-  try { if (res && res.getResponseCode() === 200) j = JSON.parse(res.getContentText()); } catch (e) {}
+  try { if (res && res.getResponseCode() === 200) j = JSON.parse(res.getContentText(), psPublic_); } catch (e) {}
   if (!j || !j.data) return undefined;
   const c = j.data.conceptRetrieve;
   if (!c) return /not available|data_not_found/i.test(JSON.stringify(j.errors || "")) ? null : undefined;
@@ -149,7 +156,7 @@ function lookupConcepts_(code, ids, until) {
 // A product's price in one store: {price, base, end}, null (not sold there), or undefined (no answer)
 function productOf_(res, conceptOnly) {
   let j = null;
-  try { if (res && res.getResponseCode() === 200) j = JSON.parse(res.getContentText()); } catch (e) {}
+  try { if (res && res.getResponseCode() === 200) j = JSON.parse(res.getContentText(), psPublic_); } catch (e) {}
   if (!j || !j.data) return undefined;
   const p = j.data.productRetrieve;
   if (!p) return /not available|data_not_found/i.test(JSON.stringify(j.errors || "")) ? null : undefined;
