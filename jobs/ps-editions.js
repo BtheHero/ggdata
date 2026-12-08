@@ -470,10 +470,11 @@ function psResolveRegion_(code) {
   // the store's own deals, each with its US game and edition: the app shows a deal only this store runs with that game's
   // description, pictures and Metascore, and that edition's price history and prices in the other regions (all kept under
   // US ids), instead of an empty page (Japan's Bloodborne® The Old Hunters Edition, a JP product)
+  // pg: the US game's page, [its id, its name], for the site's links (a deal with no page of its own opens a pop-up there)
   (rf.extra || []).forEach(x => {
     const l = link[x.productId];
-    delete x.con; delete x.us;
-    if (l) { x.con = l[0]; if (l[1]) x.us = l[1]; }
+    delete x.con; delete x.us; delete x.pg;
+    if (l) { x.con = l[0]; if (l[1]) x.us = l[1]; if (rowOf[l[0]] && rowOf[l[0]][2]) x.pg = [l[0], rowOf[l[0]][2]]; }
   });
   if (paired.size) { rf.xwas = rf.extra.filter(x => paired.has(x)); rf.extra = rf.extra.filter(x => !paired.has(x)); }
   rf.ed = ed;
