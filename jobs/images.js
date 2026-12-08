@@ -15,12 +15,22 @@
 // kept in data/img_<plat>.json: {updatedAt, done: [hash, ...], bad: {hash: tries}} (a short hash of each copy's address).
 // Art that can't be read three times is left to the store's server (the site falls back to it for a copy that isn't there).
 //
-//   node jobs/images.js xbox|ps <out dir>     (files to upload in <out dir>, the list in data/)
+// Copies of art no game uses any more (a game gone from the store, art replaced) are deleted about once a week (CLEAN_DAYS),
+// so the bucket doesn't keep growing: R2's free plan stores 10 GB, and the copies were already 3.6 GB of it. The workflow
+// lists the bucket and passes the list; the copies both stores' data no longer asks for are written out to be deleted, and
+// their hashes leave the lists of copies (a game that comes back has its art copied again). It deletes nothing when the
+// game data looks incomplete, or when it would delete more than CLEAN_MAX of the bucket (a share; a mistake, not churn).
+//
+//   node jobs/images.js xbox|ps <out dir>               (files to upload in <out dir>, the list in data/)
+//   node jobs/images.js clean-due                        (prints yes when a clean-up is due: listing the bucket costs)
+//   node jobs/images.js clean <bucket listing> <out>     (<out>: the keys to delete, one per line)
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
-const sharp = require("sharp");
+// (only the copying needs it: the clean-up runs without)
+let sharp;
 
 const DATA = path.resolve(process.env.DATA_DIR || "data");
-const plat = process.argv[2] === "ps" ? "ps" : "xbox", OUT = path.resolve(process.argv[3] || "img-out");
+const MODE = process.argv[2], plat = MODE === "ps" ? "ps" : "xbox", OUT = path.resolve(process.argv[3] || "img-out");
+const CLEAN_DAYS = Number(process.env.CLEAN_DAYS) || 7, CLEAN_MAX = Number(process.env.CLEAN_MAX) || 0.25;
 const MAX = Number(process.env.IMG_MAX) || 12000, CONCURRENCY = 16, SHARDS = 64, TRIES = 3;
 const ART = [400, 200], HERO = [960];   // (the widest first: it is the one fetched)
 
@@ -39,8 +49,8 @@ const hash = k => crypto.createHash("sha1").update(k).digest("base64url").slice(
 
 const read = f => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch (e) { return null; } };
 
-// what should be copied: [url, widths], the games before their add-ons, each picture once
-function wanted() {
+// what should be copied: [url, key, widths], the games before their add-ons, each picture once
+function wanted(plat) {
   const games = [], addons = [], seen = new Set();
   const add = (list, u, widths) => {
     u = fullUrl(u);
@@ -61,10 +71,31 @@ function wanted() {
   return games.concat(addons);
 }
 
+// The copies to delete: those in the bucket listing (`aws s3 ls --recursive`: the key last on each line) that neither
+// store's data asks for. Returns null when it isn't time yet or something looks wrong (then nothing is deleted).
+const cleanDue = () => { const at = (read("img_clean.json") || {}).at; return !at || Date.now() - Date.parse(at) >= CLEAN_DAYS * 864e5; };
+function toClean(listing) {
+  const keep = new Set(), missing = [];
+  for (const p of ["xbox", "ps"]) {
+    for (let n = 0; n < SHARDS; n++) if (!fs.existsSync(path.join(DATA, `${p}_games_${n}.json`))) missing.push(`${p}_games_${n}.json`);
+    wanted(p).forEach(([, k, widths]) => widths.forEach(w => keep.add(k + "/" + w + ".webp")));
+  }
+  if (missing.length) { console.log("Clean-up skipped: game data missing (" + missing.slice(0, 5).join(", ") + ")"); return null; }
+  const keys = listing.split("\n").map(l => l.trim().split(/\s+/).pop()).filter(k => k && /\.webp$/.test(k));
+  const gone = keys.filter(k => !keep.has(k));
+  console.log(`Clean-up: ${keys.length} copies in the bucket, ${keep.size} wanted, ${gone.length} no longer used`);
+  if (!keys.length || gone.length > keys.length * CLEAN_MAX) {
+    console.log(`Clean-up skipped: it would delete more than ${CLEAN_MAX * 100}% of the bucket (set CLEAN_MAX to allow it)`);
+    return null;
+  }
+  return gone;
+}
+
 async function copy([u, k, widths]) {
   const r = await fetch(sourceAt(u, widths[0]), { headers: { accept: "image/jpeg,image/png,image/*;q=0.5", "user-agent": "Mozilla/5.0 (compatible; GameDealTrack images)" }, signal: AbortSignal.timeout(30000) });
   if (!r.ok) throw new Error("HTTP " + r.status);
   const src = Buffer.from(await r.arrayBuffer());
+  sharp = sharp || require("sharp");
   for (const w of widths) {
     const out = path.join(OUT, k, w + ".webp");
     fs.mkdirSync(path.dirname(out), { recursive: true });
@@ -72,9 +103,27 @@ async function copy([u, k, widths]) {
   }
 }
 
+function clean(listingFile, outFile) {
+  const gone = toClean(fs.readFileSync(listingFile, "utf8"));
+  if (!gone) return;
+  fs.writeFileSync(outFile, gone.join("\n") + (gone.length ? "\n" : ""));
+  // (a copy whose hash stays listed would never be made again, so the hashes of the deleted ones leave the lists)
+  const dropped = new Set(gone.map(k => hash(k.replace(/\/\d+\.webp$/, ""))));
+  for (const p of ["xbox", "ps"]) {
+    const list = read(`img_${p}.json`);
+    if (!list) continue;
+    list.done = (list.done || []).filter(h => !dropped.has(h));
+    fs.writeFileSync(path.join(DATA, `img_${p}.json`), JSON.stringify(list));
+  }
+  fs.writeFileSync(path.join(DATA, "img_clean.json"), JSON.stringify({ at: new Date().toISOString(), deleted: gone.length }));
+}
+
+if (MODE === "clean-due") { console.log(cleanDue() ? "yes" : "no"); return; }
+if (MODE === "clean") { clean(process.argv[3], process.argv[4]); return; }
+
 (async () => {
   const list = read(`img_${plat}.json`) || {}, done = new Set(list.done || []), bad = list.bad || {};
-  const all = wanted();
+  const all = wanted(plat);
   const todo = all.filter(([, k]) => !done.has(hash(k)) && (bad[hash(k)] || 0) < TRIES);
   const now = todo.slice(0, MAX);
   console.log(`Images (${plat}): ${all.length} pictures, ${all.length - todo.length} copied or given up on, ${todo.length} to do, ${now.length} this run`);
@@ -87,7 +136,6 @@ async function copy([u, k, widths]) {
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-  // (copies of art no game uses any more are left in the bucket: they're small, and a game can come back)
   fs.writeFileSync(path.join(DATA, `img_${plat}.json`), JSON.stringify({ updatedAt: new Date().toISOString(), done: [...done], bad }));
   console.log(`Images (${plat}): ${ok} copied, ${failed} failed, ${todo.length - now.length} left for the next runs`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -1,7 +1,7 @@
 # Traffic watchdog for gamedealtrack.com (jobs/traffic-watch.js), every 15 minutes: when an hour uses unusually many of
 # the free plan's server function calls, the address ranges flooding the site go behind a Cloudflare check page, and the
 # run fails so GitHub emails the owner. Started by the Cloudflare Worker in trigger/ (plan.json's repeat list): GitHub's
-# own schedule ran it 2 times in 24 hours. Secrets: CF_WATCH_TOKEN (see the script), R2_ACCOUNT_ID; optional RESEND_API_KEY + WATCH_EMAIL.
+# own schedule ran it 2 times in 24 hours. It also reports R2 storage and writes against the free plan. Secrets: CF_WATCH_TOKEN (see the script), R2_ACCOUNT_ID; optional RESEND_API_KEY + WATCH_EMAIL.
 name: Traffic watch
 on:
   workflow_dispatch:
