@@ -301,10 +301,11 @@ function psFranchiseArt_(pids) {
   pids.forEach(p => { if (PS_FRANCHISE_ART[p]) out[p] = PS_FRANCHISE_ART[p]; });
   return out;
 }
-// Portrait cover (same 2:3 shape as the Xbox posters), else the square one
+// The cover: the square art (MASTER). The site and app show PlayStation games in square frames: the store has no portrait
+// art for about a third of its games, and posters borrowed from other stores were often wrong.
 function psImage_(media) {
   const list = media || [];
-  const pick = list.find(m => m.role === "PORTRAIT_BANNER") || list.find(m => m.role === "MASTER") ||
+  const pick = list.find(m => m.role === "MASTER") || list.find(m => m.role === "PORTRAIT_BANNER") ||
                list.find(m => m.role === "GAMEHUB_COVER_ART") || list.find(m => m.type === "IMAGE");
   return pick ? String(pick.url).split("?")[0] : null;
 }

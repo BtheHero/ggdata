@@ -28,9 +28,6 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   members get on games to buy and keep (`<xbox|ps>_members.json`, and each region's own members' prices as `mem` in its price
   file). Not the standing Game Pass discount (20% off a Game Pass game's other editions, 10% off its add-ons) nor other
   subscriptions' offers (EA Play, Ubisoft+, GTA+). Xbox: every game's product data in the US, then the deals' in each region
-- `jobs/ps-posters.js`: PlayStation posters. Games the store has no portrait art for (about a third) get the portrait art
-  of their PlayStation product, else the same game's Steam library art (looked up by the PlayStation details job), else
-  its Xbox cover, instead of their square art cropped (`ps_posters.json`)
 - Game pages are kept after their sale ends (`gs/gamepages.gs` keepPages_): every page not in the full game list is remembered
   in `<plat>_kept.json` and made again at the store's own price, checked every 21 days; once the store stops selling it,
   its address goes to its game's page, or answers "gone" (410)
