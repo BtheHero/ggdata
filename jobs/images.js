@@ -84,7 +84,8 @@ function wanted(plat) {
       if (!g || g.a || g.x || longTail(g, now)) continue;   // (an edition that has another game's page, or a page that's gone)
       const list = g.kd ? addons : games;
       add(list, g.i, ART); add(list, g.q, ART);
-      if (ms[id] && ms[id].h) add(list, ms[id].h, HERO);
+      const h = (ms[id] && ms[id].h) || (g.md && g.md.h);   // (md: a regional product's own, jobs/ps-regional.js)
+      if (h) add(list, h, HERO);
     }
   }
   // each region's own deals (the site's copies of the price files: data/site/<plat>_prices_<code>.json)
