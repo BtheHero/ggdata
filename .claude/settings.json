@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X PUT repos/BtheHero/*/pulls/*/merge*)",
+      "mcp__cloudflare__execute",
+      "mcp__cloudflare__search"
+    ]
+  }
+}
