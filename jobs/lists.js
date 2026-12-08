@@ -32,7 +32,8 @@ const SHARDS = 64;
 
 // ---------- the games (the game pages' files) ----------
 const games = {};
-for (let n = 0; n < SHARDS; n++) Object.assign(games, (read(plat + "_games_" + n + ".json", { games: {} }).games) || {});
+// (not the products only other regions' stores sell, rg: jobs/ps-regional.js)
+for (let n = 0; n < SHARDS; n++) { const gs = (read(plat + "_games_" + n + ".json", { games: {} }).games) || {}; Object.keys(gs).forEach(id => { if (!(gs[id] && gs[id].rg)) games[id] = gs[id]; }); }
 const ids = Object.keys(games);
 if (ids.length < 100) { console.log("Lists: the " + plat + " game pages aren't built yet (" + ids.length + " games), nothing written"); process.exit(0); }
 

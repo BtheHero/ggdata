@@ -6,6 +6,7 @@
 //   pages  Xbox add-ons on sale, then the Xbox game pages
 //   alladdons  every Xbox add-on (part of the games each day)
 //   ps, psmorning, psfill, pspages  PlayStation: full export with regions, morning run, publishers/ratings, game pages
+//                                  (pspages also makes pages for the regions' own deals without a US game: jobs/ps-regional.js)
 //   psregions  PlayStation: every region's editions, a part at a time, then their prices (jobs/ps-editions.js)
 //   psends     PlayStation: the regions whose sale ended since their deals were read, read again
 //   psregion <region> [lookups]  one region's editions and prices, for testing
@@ -322,7 +323,10 @@ const jobs = {
   pspages() {
     const n = gamePagesFor_("PS_");
     console.log("== PlayStation game pages: " + n + " games (" + secs() + ")");
-    if (!n) process.exitCode = 1;
+    if (!n) { process.exitCode = 1; return; }
+    // the regions' own deals that have no US game: pages of their own (jobs/ps-regional.js)
+    try { require("./jobs/ps-regional").run(); } catch (e) { console.log("Regional pages failed: " + (e.stack || e)); }
+    console.log("== PlayStation regional pages (" + secs() + ")");
   },
   // Metacritic scores of both stores' visible games (fillScores in gs/xbox.gs): scores.json and ps_scores.json.
   // PlayStation's game lists come from the site's data service (seed.js copies them to SRC_DIR).

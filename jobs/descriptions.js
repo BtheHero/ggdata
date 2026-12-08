@@ -50,7 +50,8 @@ function english(dataDir, plat) {
   const out = {};
   for (let n = 0; n < SHARDS; n++) {
     const games = (readJson(path.join(dataDir, `${plat}_games_${n}.json`), {}).games) || {};
-    Object.keys(games).forEach(id => { const g = games[id]; if (g && !g.a && g.d && String(g.d).trim()) out[id] = { en: String(g.d).trim(), pid: g.pi || id, k: g.k }; });
+    // (not the products only other regions' stores sell, rg: their text is their own store's, often not English)
+    Object.keys(games).forEach(id => { const g = games[id]; if (g && !g.a && !g.rg && g.d && String(g.d).trim()) out[id] = { en: String(g.d).trim(), pid: g.pi || id, k: g.k }; });
   }
   return out;
 }
