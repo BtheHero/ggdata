@@ -52,7 +52,8 @@ function regionalDeals() {
     const code = f.slice(10, 12), rf = read(f);
     if (!rf || !rf.prices) return;
     (rf.extra || []).forEach(x => {
-      if (!x || x.con || !x.productId || !x.title) return;   // (an edition of a US game: its page is that game's)
+      // (an edition of a US game: its page is that game's, unless that page shows another product's price here: own, ps-editions.js)
+      if (!x || (x.con && !x.own) || !x.productId || !x.title) return;
       const p = rf.prices[x.key];
       if (!p || !(p[0] >= 0)) return;
       const e = out[x.productId] = out[x.productId] || { regions: [] };

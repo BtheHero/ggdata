@@ -474,16 +474,24 @@ function psResolveRegion_(code) {
   // paired US edition's own page when it has one (an edition on sale in the US that isn't its game's main product, as
   // gs/gamepages.gs makes them), so Japan's Bloodborne The Old Hunters Edition on sale opens the Complete Edition Bundle
   // on sale, not Bloodborne at its regular price; else the US game's
+  // own: the US page isn't priced here by this deal's product (it shows another edition's price, or none), so the deal gets
+  // a page of its own as the deals no US game has (jobs/ps-regional.js, in the PlayStation job), and opens it once it's made
+  // (ps_regional.json has it); till then the US page
   const mainPid = new Set(side.rows.map(r => r[6]).filter(Boolean));
+  const made = (readData("ps_regional.json") || {}).p || {};
   (rf.extra || []).forEach(x => {
     const l = link[x.productId];
-    delete x.con; delete x.us; delete x.pg;
+    delete x.con; delete x.us; delete x.pg; delete x.own;
     if (!l) return;
     x.con = l[0];
     if (l[1]) x.us = l[1];
-    const own = l[1] && !mainPid.has(l[1]) && usPid[l[1]];
-    if (own && own.title) x.pg = [l[1], own.title];
+    const ed = l[1] && !mainPid.has(l[1]) && usPid[l[1]];
+    if (ed && ed.title) x.pg = [l[1], ed.title];
     else if (rowOf[l[0]] && rowOf[l[0]][2]) x.pg = [l[0], rowOf[l[0]][2]];
+    const p = x.pg && rf.prices[x.pg[0]];
+    if (p && p[4] === x.productId) return;
+    x.own = 1;
+    if (made[x.productId]) x.pg = [x.productId, x.title];
   });
   if (paired.size) { rf.xwas = rf.extra.filter(x => paired.has(x)); rf.extra = rf.extra.filter(x => !paired.has(x)); }
   rf.ed = ed;
