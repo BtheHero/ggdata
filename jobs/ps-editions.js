@@ -470,11 +470,20 @@ function psResolveRegion_(code) {
   // the store's own deals, each with its US game and edition: the app shows a deal only this store runs with that game's
   // description, pictures and Metascore, and that edition's price history and prices in the other regions (all kept under
   // US ids), instead of an empty page (Japan's Bloodborne® The Old Hunters Edition, a JP product)
-  // pg: the US game's page, [its id, its name], for the site's links (a deal with no page of its own opens a pop-up there)
+  // pg: the US page, [its id, its name], for the site's links (a deal with no page of its own opens a pop-up there): the
+  // paired US edition's own page when it has one (an edition on sale in the US that isn't its game's main product, as
+  // gs/gamepages.gs makes them), so Japan's Bloodborne The Old Hunters Edition on sale opens the Complete Edition Bundle
+  // on sale, not Bloodborne at its regular price; else the US game's
+  const mainPid = new Set(side.rows.map(r => r[6]).filter(Boolean));
   (rf.extra || []).forEach(x => {
     const l = link[x.productId];
     delete x.con; delete x.us; delete x.pg;
-    if (l) { x.con = l[0]; if (l[1]) x.us = l[1]; if (rowOf[l[0]] && rowOf[l[0]][2]) x.pg = [l[0], rowOf[l[0]][2]]; }
+    if (!l) return;
+    x.con = l[0];
+    if (l[1]) x.us = l[1];
+    const own = l[1] && !mainPid.has(l[1]) && usPid[l[1]];
+    if (own && own.title) x.pg = [l[1], own.title];
+    else if (rowOf[l[0]] && rowOf[l[0]][2]) x.pg = [l[0], rowOf[l[0]][2]];
   });
   if (paired.size) { rf.xwas = rf.extra.filter(x => paired.has(x)); rf.extra = rf.extra.filter(x => !paired.has(x)); }
   rf.ed = ed;
