@@ -253,7 +253,6 @@ const jobs = {
     console.log("== PlayStation US done (" + secs() + ")");
     try { psExportCatalog_(); } catch (e) { console.log("Full game list failed: " + e.message); process.exitCode = 1; }
     console.log("== full game list done (" + secs() + ")");
-    try { require("./jobs/ps-posters").psPosters(rt.DATA_DIR); } catch (e) { console.log("Posters failed: " + e.message); }
     psRegionEditions("US", PS_ED_RUN, Date.now() + 10 * 60000, false);   // the US editions of new games and deals
     Object.keys(__XBOX.PS_REGIONS).forEach(code => {
       let ok = false;
@@ -308,17 +307,12 @@ const jobs = {
   psmorning() {
     exportPlayStation_({ maxLookups: 800 });
     try { psExportCatalog_(); } catch (e) { console.log("Full game list failed: " + e.message); process.exitCode = 1; }
-    try { require("./jobs/ps-posters").psPosters(rt.DATA_DIR); } catch (e) { console.log("Posters failed: " + e.message); }
     try { buildPsCompare(); } catch (e) { console.log("Compare failed: " + e.message); }
   },
   // publishers, store ratings and descriptions, looked up a part at a time
   psfill() {
     psFillPublishers();
-    // posters (jobs/ps-posters.js), with the Steam lookups, which need the time this run has
-    try { require("./jobs/ps-posters").psPosters(rt.DATA_DIR, { steam: true }); } catch (e) { console.log("Posters failed: " + e.message); }
   },
-  // PlayStation posters only (jobs/ps-posters.js), for testing
-  psposters() { require("./jobs/ps-posters").psPosters(rt.DATA_DIR, { steam: true }); },
   // PlayStation game pages
   pspages() {
     const n = gamePagesFor_("PS_");
