@@ -54,10 +54,10 @@ if (process.argv[2] === "snapshot") {
   changed.forEach(f => { const to = path.join(stage, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(DATA, f), to); });
   // the site's copies of the region price files that changed, or of every region of a store whose deals changed (staged only:
   // they aren't kept in data/, and the jobs don't download them): those that differ from the bucket's. A price file the bucket
-  // has no newest copy of yet (markerOf) gets them too, changed or not.
+  // has no newest copy of yet (markerOf), or no copy for the app (appSaleOf), gets them too, changed or not.
   const all = files(DATA), prices = all.filter(f => siteFiles.isPriceFile(f)), remote = prices.length || all.some(f => siteFiles.appSalesOf(f)) ? remoteSums(["site/", "rp/", "app/"]) : {};
   const todo = [...new Set(all.filter(f => siteFiles.isSource(f) && changed.includes(f)).flatMap(f => siteFiles.priceFilesOf(f, prices))
-    .concat(prices.filter(f => !remote[siteFiles.markerOf(f)] && all.includes(siteFiles.salesOf(f)))))];   // (a job without the deals file can't make them)
+    .concat(prices.filter(f => (!remote[siteFiles.markerOf(f)] || !remote[siteFiles.appSaleOf(f)]) && all.includes(siteFiles.salesOf(f)))))];   // (a job without the deals file can't make them)
   const read = f => { try { return fs.readFileSync(path.join(DATA, f), "utf8"); } catch (e) { return null; } };
   let derived = 0;
   todo.forEach(f => {

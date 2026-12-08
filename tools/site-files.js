@@ -30,7 +30,7 @@ const SALES_OF = plat => plat + "_sales.json";
 const JOBS_ONLY = ["ed", "was", "xwas", "gap"];
 
 const APP_FIELDS = ["productId", "key", "title", "publisher", "image", "sq", "price", "msrp", "currency", "saleEnds", "releaseDate",
-  "released", "atLow", "genres", "tiers", "pc", "xpa", "newSale", "rating", "dealScore", "kind", "mc", "subs", "rank"];
+  "released", "atLow", "genres", "tiers", "pc", "xpa", "newSale", "rating", "dealScore", "kind", "mc", "subs", "rank", "con", "us"];
 const PS_IMG = "https://image.api.playstation.com/vulcan/ap/rnd/";
 const APP_SALES = /^(xbox|ps)_sales\.json$/;
 const appSalesOf = rel => { const m = APP_SALES.exec(rel); return m ? `app/${m[1]}_sales.json` : null; };
@@ -90,6 +90,8 @@ const priceFilesOf = (rel, all) => { const m = SALES_FILE.exec(rel); return m ? 
 // a price file's newest copy: when the bucket doesn't have it, none of its copies were made with this code yet
 const salesOf = rel => { const m = PRICE_FILE.exec(rel); return m ? SALES_OF(m[1]) : null; };
 const markerOf = rel => { const m = PRICE_FILE.exec(rel); return m ? `site/${m[1]}_top_${m[2]}.json` : null; };
+// (and the app's copy: a price file the bucket has none for gets its copies made, changed or not)
+const appSaleOf = rel => { const m = PRICE_FILE.exec(rel); return m ? `app/${m[1]}_sale_${m[2]}.json` : null; };
 
 // The site's files made from one region's price file (its path in data/, and its text): {path in data/: text}, or {} if it
 // can't be read. read(path in data/): another data file's text (the store's deals), or null.
@@ -115,7 +117,7 @@ function derive(rel, text, read) {
   });
   let scores = null;
   try { scores = JSON.parse((read && read(scoresOf(plat))) || "null"); } catch (e) {}
-  out[`app/${plat}_sale_${code}.json`] = appSale(code, d, scores);
+  out[appSaleOf(rel)] = appSale(code, d, scores);
   const top = regionTop(plat, code, d, read && read(SALES_OF(plat)));
   if (top) out[markerOf(rel)] = top;
   return out;
@@ -149,4 +151,4 @@ function regionTop(plat, code, rd, salesText) {
   return JSON.stringify(out);
 }
 
-module.exports = { SHARDS, shardOf, isSource, isPriceFile, priceFilesOf, salesOf, markerOf, derive, appSalesOf, appSales };
+module.exports = { SHARDS, shardOf, isSource, isPriceFile, priceFilesOf, salesOf, markerOf, appSaleOf, derive, appSalesOf, appSales };
