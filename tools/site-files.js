@@ -72,7 +72,20 @@ function appSale(code, d, scores) {
     if (t) ends[k] = d.ends[k];
   });
   return JSON.stringify({ region: code, currency: d.currency || "USD", locale: d.locale || undefined, dealsCount: d.dealsCount,
-    sc: 1, prices, ends, extra: (d.extra || []).map(g => appDeal(g, scores)) });
+    sc: 1, prices, ends, extra: (d.extra || []).map(g => appDeal(g, scores)), nm: localNames(d) });
+}
+
+// The region's own name and picture of the US pages its deals open ({page id: [title, image]}): Japan's "Bloodborne The Old
+// Hunters Edition" opens the US "Bloodborne Complete Edition Bundle" page, which then shows Japan's name and picture to
+// people browsing Japan's prices (the site's gamepage.js). Only when the page's price there is that very product (pg:
+// ggdata ps-editions.js).
+function localNames(d) {
+  const nm = {};
+  (d.extra || []).forEach(x => {
+    const id = x.pg && x.pg[0], p = id && d.prices[id];
+    if (p && p[4] === x.productId && x.title && !nm[id]) nm[id] = [x.title, x.image || ""];
+  });
+  return nm;
 }
 
 function shardOf(key) {
@@ -105,15 +118,16 @@ function derive(rel, text, read) {
   JOBS_ONLY.forEach(k => { delete slim[k]; });
   out[`site/${plat}_prices_${code}.json`] = JSON.stringify(slim);
 
-  const groups = Array.from({ length: SHARDS }, () => ({ prices: {}, ends: {}, mem: {}, na: [] }));
+  const groups = Array.from({ length: SHARDS }, () => ({ prices: {}, ends: {}, mem: {}, na: [], nm: {} }));
   const put = (field, obj) => Object.keys(obj || {}).sort().forEach(k => { groups[shardOf(k)][field][k] = obj[k]; });
   put("prices", d.prices);
   put("ends", d.ends);
   put("mem", d.mem);
+  put("nm", localNames(d));
   (d.na || []).map(String).sort().forEach(k => { groups[shardOf(k)].na.push(k); });
   groups.forEach((g, n) => {
     out[`rp/${plat}-${code}/${n}.json`] = JSON.stringify({ region: code, currency: d.currency || "USD", locale: d.locale || undefined,
-      prices: g.prices, ends: g.ends, mem: g.mem, na: g.na });
+      prices: g.prices, ends: g.ends, mem: g.mem, na: g.na, nm: Object.keys(g.nm).length ? g.nm : undefined });
   });
   let scores = null;
   try { scores = JSON.parse((read && read(scoresOf(plat))) || "null"); } catch (e) {}
@@ -139,7 +153,10 @@ function regionTop(plat, code, rd, salesText) {
     const pct = p[1] > p[0] ? Math.round((1 - p[0] / p[1]) * 100) : Math.round(p[3] || 0);
     return pct > 0 ? { k, rank: Number(p[2]) } : null;
   };
-  const all = sales.games.filter(g => !ex.has(key(g))).map(g => ["games", g]).concat(extra.map(g => ["extra", g]));
+  // (and a US deal the region prices with one of its own deals' very product: that deal, once, as deals.js twinOf)
+  const own = new Set(extra.filter(e => e.us).map(e => e.us + "|" + e.productId));
+  const twin = g => { const p = rd.prices[key(g)]; return !!(p && p[4] && own.has(g.productId + "|" + p[4])); };
+  const all = sales.games.filter(g => !ex.has(key(g)) && !twin(g)).map(g => ["games", g]).concat(extra.map(g => ["extra", g]));
   const picked = all.map((x, i) => ({ x, i, s: onSale(x[1]) })).filter(e => e.s)
     .sort((a, b) => a.s.rank - b.s.rank || a.i - b.i).slice(0, TOP).sort((a, b) => a.i - b.i);
   const out = { region: code, currency: rd.currency || "USD", locale: rd.locale || undefined, games: [], extra: [], prices: {}, ends: {} };
