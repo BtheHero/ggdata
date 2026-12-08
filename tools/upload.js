@@ -6,6 +6,7 @@
 //                                   the keys this job added or changed win, everyone else's stay.
 //                                   A region's price file or a store's deals that changed also get their smaller copies for the site made again
 //                                   (tools/site-files.js); only those that came out different are uploaded.
+//                                   The Android app gets its own smaller copies of those (app/, tools/site-files.js).
 // Needs R2 (endpoint) and the AWS_* keys in the environment, like the aws commands in the workflows.
 const fs = require("fs"), path = require("path"), crypto = require("crypto"), { execFileSync } = require("child_process");
 const DATA = path.resolve(process.env.DATA_DIR || "data"), SNAP = path.join(DATA, ".snapshot.json"), BUCKET = "s3://ggdata/data";
@@ -54,7 +55,7 @@ if (process.argv[2] === "snapshot") {
   // the site's copies of the region price files that changed, or of every region of a store whose deals changed (staged only:
   // they aren't kept in data/, and the jobs don't download them): those that differ from the bucket's. A price file the bucket
   // has no newest copy of yet (markerOf) gets them too, changed or not.
-  const all = files(DATA), prices = all.filter(f => siteFiles.isPriceFile(f)), remote = prices.length ? remoteSums(["site/", "rp/"]) : {};
+  const all = files(DATA), prices = all.filter(f => siteFiles.isPriceFile(f)), remote = prices.length || all.some(f => siteFiles.appSalesOf(f)) ? remoteSums(["site/", "rp/", "app/"]) : {};
   const todo = [...new Set(all.filter(f => siteFiles.isSource(f) && changed.includes(f)).flatMap(f => siteFiles.priceFilesOf(f, prices))
     .concat(prices.filter(f => !remote[siteFiles.markerOf(f)] && all.includes(siteFiles.salesOf(f)))))];   // (a job without the deals file can't make them)
   const read = f => { try { return fs.readFileSync(path.join(DATA, f), "utf8"); } catch (e) { return null; } };
@@ -70,6 +71,17 @@ if (process.argv[2] === "snapshot") {
     });
   });
   if (todo.length) console.log("Site copies of " + todo.length + " price files: " + derived + " changed");
+  // the app's copy of a store's deals that changed, or that the bucket doesn't have yet
+  all.filter(f => siteFiles.appSalesOf(f) && (changed.includes(f) || !remote[siteFiles.appSalesOf(f)])).forEach(f => {
+    const out = siteFiles.appSales(f, fs.readFileSync(path.join(DATA, f), "utf8"), read);
+    Object.keys(out).forEach(k => {
+      if (remote[k] === crypto.createHash("md5").update(out[k]).digest("hex")) return;
+      const to = path.join(stage, k);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, out[k]);
+      derived++;
+    });
+  });
   if (changed.length || derived) aws(["s3", "sync", stage, BUCKET, "--content-type", "application/json"]);
   console.log("Uploaded " + changed.length + " changed files" + (changed.length ? ": " + changed.slice(0, 12).join(", ") + (changed.length > 12 ? "…" : "") : ""));
   // for the report (tools/report.js): the changes by folder, and the files that are new
