@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 24
       - name: Download the game data and the list of copies
-        run: aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "xbox_games_*" --include "ps_games_*" --include "media/*" --include "img_*.json"
+        run: aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "xbox_games_*" --include "ps_games_*" --include "media/*" --include "img_*.json" --include "site/*_prices_*.json"
       - name: Install the image tool
         run: npm install --no-save --no-package-lock --silent sharp@0.34.4
       - name: Make the copies

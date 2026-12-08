@@ -10,6 +10,14 @@
 //   https://image.api.playstation.com/<rest>           ->  p/<rest>/<width>.webp
 //   https://shared.steamstatic.com/<rest>              ->  s/<rest>/<width>.webp
 //
+// Not every game's art is copied: R2's free plan stores 10 GB. Games few people look at keep the store's pictures (the
+// site and the app ask for the copy first, and Cloudflare's cache answers a missing one quickly: a zone cache rule keeps
+// img.gamedealtrack.com's 404s two hours). Those are the long tail (longTail): fewer than LONG_TAIL_REVIEWS ratings,
+// out over LONG_TAIL_DAYS days, not on sale and in no subscription; about 4 in 10 games and add-ons. A game that goes
+// on sale or gets reviews has its art copied the next run, and the weekly clean-up deletes the copies of those that
+// went back to the tail. Each region's own deals (the price files' extra: a store's deals the US doesn't run) are on
+// sale, so theirs are copied too.
+//
 // The stores give new art a new address, so a copy never needs making again: only art not copied yet is fetched, at most
 // IMG_MAX pictures a run (the first runs work through the backlog; later ones only have the new games). What's been made is
 // kept in data/img_<plat>.json: {updatedAt, done: [hash, ...], bad: {hash: tries}} (a short hash of each copy's address).
@@ -19,7 +27,8 @@
 // so the bucket doesn't keep growing: R2's free plan stores 10 GB, and the copies were already 3.6 GB of it. The workflow
 // lists the bucket and passes the list; the copies both stores' data no longer asks for are written out to be deleted, and
 // their hashes leave the lists of copies (a game that comes back has its art copied again). It deletes nothing when the
-// game data looks incomplete, or when it would delete more than CLEAN_MAX of the bucket (a share; a mistake, not churn).
+// game data looks incomplete, or when it would delete more than CLEAN_MAX of the bucket (a share; a mistake, not churn;
+// the first clean-up after the long tail stopped being copied deletes about 4 in 10).
 //
 //   node jobs/images.js xbox|ps <out dir>               (files to upload in <out dir>, the list in data/)
 //   node jobs/images.js clean-due                        (prints yes when a clean-up is due: listing the bucket costs)
@@ -30,9 +39,10 @@ let sharp;
 
 const DATA = path.resolve(process.env.DATA_DIR || "data");
 const MODE = process.argv[2], plat = MODE === "ps" ? "ps" : "xbox", OUT = path.resolve(process.argv[3] || "img-out");
-const CLEAN_DAYS = Number(process.env.CLEAN_DAYS) || 7, CLEAN_MAX = Number(process.env.CLEAN_MAX) || 0.25;
+const CLEAN_DAYS = Number(process.env.CLEAN_DAYS) || 7, CLEAN_MAX = Number(process.env.CLEAN_MAX) || 0.6;
 const MAX = Number(process.env.IMG_MAX) || 12000, CONCURRENCY = 16, SHARDS = 64, TRIES = 3;
-const ART = [400, 200], HERO = [960];   // (the widest first: it is the one fetched)
+const ART = [400, 200], HERO = [960];
+const LONG_TAIL_REVIEWS = Number(process.env.LONG_TAIL_REVIEWS) || 100, LONG_TAIL_DAYS = Number(process.env.LONG_TAIL_DAYS) || 30;   // (the widest first: it is the one fetched)
 
 const XB = "https://store-images.s-microsoft.com/image/", PS = "https://image.api.playstation.com/", STEAM = "https://shared.steamstatic.com/";
 const fullUrl = u => !u ? "" : u.startsWith("http") ? u : u[0] === "~" ? PS + "vulcan/ap/rnd/" + u.slice(1) : XB + u;
@@ -49,8 +59,17 @@ const hash = k => crypto.createHash("sha1").update(k).digest("base64url").slice(
 
 const read = f => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch (e) { return null; } };
 
+// a game few people look at (see the top): its art stays on the store's server
+function longTail(g, now) {
+  const ratings = g.ra ? Number(g.ra[1]) || 0 : 0, out = Date.parse(g.r || "");
+  if (ratings >= LONG_TAIL_REVIEWS || !out || now - out < LONG_TAIL_DAYS * 864e5) return false;
+  if (Number(g.pr) < Number(g.m) || (g.s && g.s.length) || (g.ti && g.ti.length)) return false;   // on sale; in a subscription
+  return true;
+}
+
 // what should be copied: [url, key, widths], the games before their add-ons, each picture once
 function wanted(plat) {
+  const now = Date.now();
   const games = [], addons = [], seen = new Set();
   const add = (list, u, widths) => {
     u = fullUrl(u);
@@ -62,13 +81,18 @@ function wanted(plat) {
     const gs = (d && d.games) || {}, ms = (media && media.games) || {};
     for (const id of Object.keys(gs)) {
       const g = gs[id];
-      if (!g || g.a || g.x) continue;   // (an edition that has another game's page, or a page that's gone)
+      if (!g || g.a || g.x || longTail(g, now)) continue;   // (an edition that has another game's page, or a page that's gone)
       const list = g.kd ? addons : games;
       add(list, g.i, ART); add(list, g.q, ART);
       if (ms[id] && ms[id].h) add(list, ms[id].h, HERO);
     }
   }
-  return games.concat(addons);
+  // each region's own deals (the site's copies of the price files: data/site/<plat>_prices_<code>.json)
+  const extra = [], dir = path.join(DATA, "site");
+  (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => f.startsWith(plat + "_prices_")).sort().forEach(f => {
+    ((read("site/" + f) || {}).extra || []).forEach(x => { add(extra, x.sq, ART); add(extra, x.image, ART); });
+  });
+  return games.concat(extra, addons);
 }
 
 // The copies to delete: those in the bucket listing (`aws s3 ls --recursive`: the key last on each line) that neither
@@ -78,6 +102,7 @@ function toClean(listing) {
   const keep = new Set(), missing = [];
   for (const p of ["xbox", "ps"]) {
     for (let n = 0; n < SHARDS; n++) if (!fs.existsSync(path.join(DATA, `${p}_games_${n}.json`))) missing.push(`${p}_games_${n}.json`);
+    if (!fs.existsSync(path.join(DATA, "site", `${p}_prices_JP.json`)) && !fs.existsSync(path.join(DATA, "site", `${p}_prices_UK.json`))) missing.push(`site/${p}_prices_*.json`);
     wanted(p).forEach(([, k, widths]) => widths.forEach(w => keep.add(k + "/" + w + ".webp")));
   }
   if (missing.length) { console.log("Clean-up skipped: game data missing (" + missing.slice(0, 5).join(", ") + ")"); return null; }
