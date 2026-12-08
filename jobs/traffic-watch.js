@@ -15,8 +15,12 @@
 // It also watches the free plan's 1,000 KV writes a day (functions/api.js keeps the shared /api data in KV): scrapers used
 // them all on Dec 6, and Cloudflare then refuses writes until midnight UTC.
 //
+// And it watches R2, whose free plan stores 10 GB (averaged over the month) and allows 1 million writes ("Class A"
+// operations) a month: the game pages, the data and the image copies were 8.9 GB in December 2026. It reports both and
+// alerts when the stored total goes over STORAGE_WARN or the month's writes over WRITES_WARN.
+//
 // It alerts when it adds ranges, or when since the last run (RUN_MIN minutes before) the last hour's function calls went
-// over HOURLY_LIMIT, the day's went over DAILY_WARN, or the day's KV writes went over KV_WARN: only when something changes,
+// over HOURLY_LIMIT, the day's went over DAILY_WARN, the day's KV writes went over KV_WARN, or R2 went over one of its lines: only when something changes,
 // so a busy day isn't an email every 15 minutes. An alert fails the run (GitHub emails a failed run to whoever started it,
 // and to the owner) and, with RESEND_API_KEY and WATCH_EMAIL set, sends an email too.
 //
@@ -32,6 +36,8 @@ const DAILY_WARN = Number(env.DAILY_WARN || 70000);      // function calls today
 const MIN_RANGE = Number(env.MIN_RANGE || 1000);         // uncached page or /api requests in an hour from one range
 const EXPIRE_DAYS = Number(env.EXPIRE_DAYS || 7);
 const KV_WARN = Number(env.KV_WARN || 700);              // KV writes today (UTC): the free plan blocks them after 1,000
+const STORAGE_WARN = Number(env.STORAGE_WARN || 9.3e9);  // bytes stored in R2, all buckets (free: 10 GB)
+const WRITES_WARN = Number(env.WRITES_WARN || 800000);   // R2 writes this month (free: 1,000,000)
 const RUN_MIN = Number(env.RUN_MIN || 15);               // minutes between runs (trigger/plan.json)
 const DRY = env.WATCH_DRY === "1";
 const TAG = "watchdog";
@@ -68,6 +74,26 @@ async function kvWrites(from, to) {
     x:kvOperationsAdaptiveGroups(limit:100,filter:{datetime_geq:$t0,datetime_lt:$t1,actionType:"write"}){sum{requests}}}}}`,
     { a: ACCOUNT, t0: from.toISOString(), t1: to.toISOString() });
   return v.accounts[0].x.reduce((n, g) => n + g.sum.requests, 0);
+}
+
+// bytes stored in R2 at a time, all buckets: each bucket's last reading before it (they come every 10 to 30 minutes)
+async function r2Stored(at) {
+  const v = await gql(`query($a:String!,$t0:Time!,$t1:Time!){viewer{accounts(filter:{accountTag:$a}){
+    x:r2StorageAdaptiveGroups(limit:1000,filter:{datetime_geq:$t0,datetime_leq:$t1},orderBy:[datetime_DESC]){max{payloadSize metadataSize} dimensions{bucketName datetime}}}}}`,
+    { a: ACCOUNT, t0: new Date(at - 864e5).toISOString(), t1: at.toISOString() });
+  const last = {};
+  for (const g of v.accounts[0].x) if (!(g.dimensions.bucketName in last)) last[g.dimensions.bucketName] = g.max.payloadSize + g.max.metadataSize;
+  return last;
+}
+
+// R2 writes (Class A operations) in the window, all buckets
+const CLASS_A = ["ListBuckets", "PutBucket", "ListObjects", "PutObject", "CopyObject", "CompleteMultipartUpload", "CreateMultipartUpload",
+  "UploadPart", "UploadPartCopy", "ListMultipartUploads", "ListParts", "PutBucketEncryption", "PutBucketCors", "PutBucketLifecycleConfiguration"];
+async function r2Writes(from, to) {
+  const v = await gql(`query($a:String!,$t0:Time!,$t1:Time!){viewer{accounts(filter:{accountTag:$a}){
+    x:r2OperationsAdaptiveGroups(limit:1000,filter:{datetime_geq:$t0,datetime_lt:$t1}){sum{requests} dimensions{actionType}}}}}`,
+    { a: ACCOUNT, t0: from.toISOString(), t1: to.toISOString() });
+  return v.accounts[0].x.reduce((n, g) => n + (CLASS_A.includes(g.dimensions.actionType) ? g.sum.requests : 0), 0);
 }
 
 // requests that reached the site's functions in the window, by range: not verified bots, not answered from the cache,
@@ -127,6 +153,19 @@ async function main() {
   if (hour > HOURLY_LIMIT && hourBefore <= HOURLY_LIMIT) crossed.push(`the last hour went over ${n(HOURLY_LIMIT)} function calls`);
   if (today > DAILY_WARN && todayBefore <= DAILY_WARN) crossed.push(`today went over ${n(DAILY_WARN)} function calls`);
   if (kv > KV_WARN && kvBefore <= KV_WARN) crossed.push(`today went over ${n(KV_WARN)} KV writes: at 1,000, uncached /api answers can't be kept until midnight UTC`);
+
+  // R2 (a failure here is reported, not fatal: the watchdog's main job is the function calls)
+  try {
+    const monthStart = new Date(now.toISOString().slice(0, 8) + "01T00:00:00Z"), sameMonth = prev > monthStart;
+    const [stored, storedBefore, writes, writesBefore] = await Promise.all([r2Stored(now), r2Stored(prev),
+      r2Writes(monthStart, now), sameMonth ? r2Writes(monthStart, prev) : 0]);
+    const sum = o => Object.values(o).reduce((a, b) => a + b, 0), gb = x => (x / 1e9).toFixed(2) + " GB";
+    const total = sum(stored), totalBefore = sum(storedBefore);
+    report.push(`R2: ${gb(total)} stored of 10 GB (${Object.entries(stored).map(([b, x]) => b + " " + gb(x)).join(", ")}; warning at ${gb(STORAGE_WARN)}), ` +
+      `${n(writes)} writes this month of 1,000,000 (warning at ${n(WRITES_WARN)}).`);
+    if (total > STORAGE_WARN && totalBefore <= STORAGE_WARN) crossed.push(`R2 storage went over ${gb(STORAGE_WARN)}: past 10 GB it's billed ($0.015 per GB a month)`);
+    if (writes > WRITES_WARN && writesBefore <= WRITES_WARN) crossed.push(`R2 writes this month went over ${n(WRITES_WARN)}: past 1,000,000 they're billed ($4.50 a million)`);
+  } catch (e) { report.push("R2 usage not read: " + (e.message || e)); }
   if (crossed.length) report.push("Just now: " + crossed.join("; ") + ".");
 
   // ranges the watchdog added more than EXPIRE_DAYS ago leave the list
@@ -159,7 +198,9 @@ async function main() {
   // (a dry run, started by hand, only reports: it neither emails nor fails)
   if (alarm && !DRY) {
     await email(added.length ? `GameDealTrack: ${added.length} scraper range(s) put behind a check`
-      : kv > KV_WARN && kvBefore <= KV_WARN ? "GameDealTrack: KV writes are running out" : "GameDealTrack: server function use is high", text);
+      : kv > KV_WARN && kvBefore <= KV_WARN ? "GameDealTrack: KV writes are running out"
+      : crossed.some(c => c.startsWith("R2")) && !crossed.some(c => !c.startsWith("R2")) ? "GameDealTrack: R2 is near its free limits"
+      : "GameDealTrack: server function use is high", text);
     // a failed run is GitHub's own email to the owner
     process.exitCode = 1;
   }

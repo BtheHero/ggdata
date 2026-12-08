@@ -23,6 +23,7 @@ jobs:
       R2: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
       IMG_BUCKET: ${{ vars.IMG_BUCKET || 'ggimg' }}
       IMG_MAX: ${{ vars.IMG_MAX }}
+      CLEAN_MAX: ${{ vars.CLEAN_MAX }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -48,6 +49,25 @@ jobs:
             aws s3 cp out "s3://$IMG_BUCKET" --recursive --endpoint-url "$R2" --only-show-errors --content-type image/webp --cache-control "public, max-age=31536000, immutable" && break
             [ $i = 3 ] && exit 1; echo "Upload failed, trying again"; sleep $((30 * i))
           done
+      # about once a week: copies of art no game uses any more are deleted (jobs/images.js says when and what). Listing the
+      # bucket is ~170 paid operations, so it's only listed then. The lists of copies go up before the deleting, so a copy
+      # deleted is never still listed as made (if the deleting stops halfway, the next run makes those copies again).
+      - name: Find unused copies
+        run: |
+          [ "$(node jobs/images.js clean-due)" = yes ] || exit 0
+          aws s3 ls "s3://$IMG_BUCKET" --recursive --endpoint-url "$R2" > listing.txt
+          node jobs/images.js clean listing.txt unused.txt
       - name: Upload the lists of copies
         run: |
           for p in xbox ps; do aws s3 cp "data/img_$p.json" "s3://ggdata/data/img_$p.json" --endpoint-url "$R2" --only-show-errors --content-type application/json; done
+          if [ -f data/img_clean.json ]; then aws s3 cp data/img_clean.json s3://ggdata/data/img_clean.json --endpoint-url "$R2" --only-show-errors --content-type application/json; fi
+      # (deleting is free on R2; 1,000 keys a request)
+      - name: Delete unused copies
+        run: |
+          [ -s unused.txt ] || exit 0
+          split -l 1000 unused.txt part-
+          for f in part-*; do
+            node -e 'const k=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean);console.log(JSON.stringify({Objects:k.map(Key=>({Key})),Quiet:true}))' "$f" > batch.json
+            aws s3api delete-objects --bucket "$IMG_BUCKET" --delete file://batch.json --endpoint-url "$R2" > /dev/null
+          done
+          echo "Deleted $(wc -l < unused.txt) unused copies"
