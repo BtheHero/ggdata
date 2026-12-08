@@ -13,12 +13,67 @@
 //                                       prices (2 MB for a PlayStation region). Made again when the region's prices or the
 //                                       store's deals (<plat>_sales.json) change.
 //
+// And the Android app's (app/: it downloaded about 8 MB of JSON to open a PlayStation region's Deals tab):
+//   app/<xbox|ps>_sales.json            the store's deals with only the fields the app reads, the Metascores of the scores file
+//                                       merged in (the app read that file too: 0.65 MB for PlayStation), PlayStation art
+//                                       addresses shortened ("~" for its image server, as /api's fullImg): about half the size.
+//                                       Made again when the deals change.
+//   app/<xbox|ps>_sale_<code>.json      a region's price file with only what the app's Deals tab reads: the games on sale there
+//                                       (their prices and sale ends; the whole file prices all ~31,000 PlayStation games) and
+//                                       the region's own deals (extra), slimmed the same way, with their Metascores.
+//
 // The price copies have no time in them, so a group whose games' prices didn't change comes out the same, and isn't uploaded again.
 const SHARDS = 64;
 const PRICE_FILE = /^(xbox|ps)_prices_([A-Z]{2})\.json$/, SALES_FILE = /^(xbox|ps)_sales\.json$/;
 const TOP = 120;   // (the page shows 48; the rest stand in for add-ons and sales that end before the next update, which it leaves out)
 const SALES_OF = plat => plat + "_sales.json";
 const JOBS_ONLY = ["ed", "was", "xwas", "gap"];
+
+const APP_FIELDS = ["productId", "key", "title", "publisher", "image", "sq", "price", "msrp", "currency", "saleEnds", "releaseDate",
+  "released", "atLow", "genres", "tiers", "pc", "xpa", "newSale", "rating", "dealScore", "kind", "mc", "subs", "rank"];
+const PS_IMG = "https://image.api.playstation.com/vulcan/ap/rnd/";
+const APP_SALES = /^(xbox|ps)_sales\.json$/;
+const appSalesOf = rel => { const m = APP_SALES.exec(rel); return m ? `app/${m[1]}_sales.json` : null; };
+// (Xbox's "no end" date, 9998-12-31, as /api's clean: none)
+const noEnd = v => typeof v === "string" && /^9998-12-/.test(v) ? null : v;
+// a deal as the app reads it (data/model/Game.kt SaleGame): its fields that say something, a Metascore from scores
+function appDeal(g, scores) {
+  const o = {};
+  APP_FIELDS.forEach(k => {
+    let v = noEnd(g[k]);
+    if (v === undefined || v === null || v === "" || v === false || (Array.isArray(v) && !v.length)) return;
+    if ((k === "image" || k === "sq") && typeof v === "string" && v.startsWith(PS_IMG)) v = "~" + v.slice(PS_IMG.length);
+    o[k] = v;
+  });
+  if (o.released && o.released === o.releaseDate) delete o.released;
+  if (o.currency === "USD") delete o.currency;
+  const sc = scores && scores[g.productId];
+  if (o.mc == null && Array.isArray(sc) && Number(sc[0]) > 0) o.mc = Number(sc[0]);
+  return o;
+}
+const scoresOf = plat => plat === "ps" ? "ps_scores.json" : "scores.json";
+// The app's copy of a store's deals file ({path in data/: text}, or {} if it can't be read). read: another data file's text
+// (the Metascores: ps_scores.json, and scores.json for Xbox).
+function appSales(rel, text, read) {
+  const to = appSalesOf(rel);
+  let d = null, scores = null;
+  try { d = JSON.parse(text); } catch (e) {}
+  if (!to || !d || !Array.isArray(d.games)) return {};
+  try { scores = JSON.parse((read && read(scoresOf(rel === "ps_sales.json" ? "ps" : "xbox"))) || "null"); } catch (e) {}
+  return { [to]: JSON.stringify({ updatedAt: d.updatedAt, count: d.count, sc: 1, games: d.games.map(g => appDeal(g, scores)) }) };
+}
+// A region's prices for the app's Deals tab: its games on sale (a sale that has ended there is its regular price: left out)
+function appSale(code, d, scores) {
+  const now = Date.now(), prices = {}, ends = {};
+  Object.keys(d.prices).forEach(k => {
+    const p = d.prices[k], t = Number((d.ends || {})[k]);
+    if (!Array.isArray(p) || !(Number(p[1]) > Number(p[0])) || (t && t <= now)) return;
+    prices[k] = p;
+    if (t) ends[k] = d.ends[k];
+  });
+  return JSON.stringify({ region: code, currency: d.currency || "USD", locale: d.locale || undefined, dealsCount: d.dealsCount,
+    sc: 1, prices, ends, extra: (d.extra || []).map(g => appDeal(g, scores)) });
+}
 
 function shardOf(key) {
   let h = 0;
@@ -58,6 +113,9 @@ function derive(rel, text, read) {
     out[`rp/${plat}-${code}/${n}.json`] = JSON.stringify({ region: code, currency: d.currency || "USD", locale: d.locale || undefined,
       prices: g.prices, ends: g.ends, mem: g.mem, na: g.na });
   });
+  let scores = null;
+  try { scores = JSON.parse((read && read(scoresOf(plat))) || "null"); } catch (e) {}
+  out[`app/${plat}_sale_${code}.json`] = appSale(code, d, scores);
   const top = regionTop(plat, code, d, read && read(SALES_OF(plat)));
   if (top) out[markerOf(rel)] = top;
   return out;
@@ -91,4 +149,4 @@ function regionTop(plat, code, rd, salesText) {
   return JSON.stringify(out);
 }
 
-module.exports = { SHARDS, shardOf, isSource, isPriceFile, priceFilesOf, salesOf, markerOf, derive };
+module.exports = { SHARDS, shardOf, isSource, isPriceFile, priceFilesOf, salesOf, markerOf, derive, appSalesOf, appSales };
