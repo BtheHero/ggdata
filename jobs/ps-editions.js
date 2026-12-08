@@ -452,6 +452,17 @@ function psResolveRegion_(code) {
     paired.add(xs[0]);
     byName++;
   });
+  // a store's deal that is a US deal's very product under another name ("Cluedo" in Europe, "Clue" in the US: the US store
+  // sells the European product) is that deal, not one the US doesn't have: listed twice, the app's deals grid (keyed by
+  // product id) crashed when scrolled to them
+  const usPid = {};
+  side.deals.forEach(g => { usPid[g.pid] = g; });
+  (rf.extra || []).forEach(x => {
+    const g = usPid[x.productId], p = rf.prices[x.key];
+    if (!g || paired.has(x)) return;
+    if (!rf.prices[g.key] && p) put(g.key, x.productId, [p[0], p[1], 0, p[2]]);
+    paired.add(x);
+  });
   if (paired.size) { rf.xwas = rf.extra.filter(x => paired.has(x)); rf.extra = rf.extra.filter(x => !paired.has(x)); }
   rf.ed = ed;
   rf.was = was;
