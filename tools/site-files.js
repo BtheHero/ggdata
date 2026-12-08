@@ -30,7 +30,7 @@ const SALES_OF = plat => plat + "_sales.json";
 const JOBS_ONLY = ["ed", "was", "xwas", "gap"];
 
 const APP_FIELDS = ["productId", "key", "title", "publisher", "image", "sq", "price", "msrp", "currency", "saleEnds", "releaseDate",
-  "released", "atLow", "genres", "tiers", "pc", "xpa", "newSale", "rating", "dealScore", "kind", "mc", "subs", "rank"];
+  "released", "atLow", "genres", "tiers", "pc", "xpa", "newSale", "rating", "dealScore", "kind", "mc", "subs", "rank", "con", "us"];
 const PS_IMG = "https://image.api.playstation.com/vulcan/ap/rnd/";
 const APP_SALES = /^(xbox|ps)_sales\.json$/;
 const appSalesOf = rel => { const m = APP_SALES.exec(rel); return m ? `app/${m[1]}_sales.json` : null; };

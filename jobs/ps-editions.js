@@ -368,6 +368,8 @@ function psResolveRegion_(code) {
   const rowOf = {};
   side.rows.forEach(r => { rowOf[r[0]] = r; });
   let priced = 0, missing = 0;
+  // each product here: [its US game (concept), the US edition it's paired with, if any], for the store's own deals (extra)
+  const link = {};
   side.cons.forEach(con => {
     const x = here.c[con];
     if (!x) return;   // not looked up yet: the store's own lists stand
@@ -382,6 +384,8 @@ function psResolveRegion_(code) {
     const us = ((usEd[con] && usEd[con][1]) || []).slice(), ids = new Set(us.map(e => e[0]));
     deals.forEach(g => { if (g.game && !ids.has(g.pid)) { us.push([g.pid, edKey(g.title.replace(/\s*\(PS4\)\s*$/, "")), g.kind, g.plats, null]); ids.add(g.pid); } });
     const m = psMatchEditions_(us, x[1]);
+    x[1].forEach(e => { link[e[0]] = [con, null]; });
+    m.forEach((h, upid) => { link[h[0]] = [con, upid]; });
     const priceEd = h => priceOf(h[0], h[4], h[5], h[6], x[0]);
     if (row) {
       // the edition the US page's price is for; else its main product, or the US edition with its regular price
@@ -462,6 +466,14 @@ function psResolveRegion_(code) {
     if (!g || paired.has(x)) return;
     if (!rf.prices[g.key] && p) put(g.key, x.productId, [p[0], p[1], 0, p[2]]);
     paired.add(x);
+  });
+  // the store's own deals, each with its US game and edition: the app shows a deal only this store runs with that game's
+  // description, pictures and Metascore, and that edition's price history and prices in the other regions (all kept under
+  // US ids), instead of an empty page (Japan's Bloodborne® The Old Hunters Edition, a JP product)
+  (rf.extra || []).forEach(x => {
+    const l = link[x.productId];
+    delete x.con; delete x.us;
+    if (l) { x.con = l[0]; if (l[1]) x.us = l[1]; }
   });
   if (paired.size) { rf.xwas = rf.extra.filter(x => paired.has(x)); rf.extra = rf.extra.filter(x => !paired.has(x)); }
   rf.ed = ed;
