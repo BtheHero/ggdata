@@ -462,9 +462,12 @@ function psEditionPrices_(concepts, cache, deadline, max) {
 // (Picking the cheapest current price showed a discounted Ultimate Edition as if the standard game were on sale.)
 // Some entries are franchise pages holding several different games (PlayStation's "Call of Duty" has Modern Warfare 4,
 // Black Ops 7, Modern Warfare II…). Those show the game the store lists first, with its own name and price: `title`.
+// (a platform tag at the end goes too, with or without an edition before it: "… Hawaii PS4 & PS5" is the game "… Hawaii",
+// as "… Hawaii Deluxe Edition PS4 & PS5" is an edition of it; without that the Deluxe Edition was taken for the game)
 function psGameKey_(name) {
   return norm_(String(name || "").replace(/[™®©]/g, "").split(/\s+[-–]\s+|\s*\(/)[0]
-    .replace(/\b(standard|deluxe|ultimate|premium|gold|vault|complete|definitive|digital|cross-gen|bundle|trial|edition)\b.*$/i, ""));
+    .replace(/\b(standard|deluxe|ultimate|premium|gold|vault|complete|definitive|digital|cross-gen|bundle|trial|edition)\b.*$/i, "")
+    .replace(/\s*(?:\bfor\s+)?\bPS[45](?:\s*(?:&|and|\/|,)\s*PS[45])*\s*$/i, ""));
 }
 // The game's own product on its page (its gallery, ratings and deal): the store lists first whatever it likes, and that
 // can be another game sold on the same page (Batman: Arkham Knight's page lists Batman: Arkham Collection first)
