@@ -85,10 +85,16 @@ function saveJsonToDrive_(data, name, propKey) {
 
 // A small file with every game on sale and when its sale ends ({id: end time in ms, 0 when unknown}),
 // saved with each deals file. Every page loads it for the wishlist button's on-sale count.
+// With it, their US prices ({ID in capitals: [price, regular price, end in ms or 0]}): the site's home page reads it, only for a
+// store the visitor's wishlist has games of, for its "On sale from your wishlist" row (gtracker home.js loadWish).
 function saveOnSale_(games, ps) {
-  const sale = {};
-  games.forEach(g => { if (g.productId && Number(g.price) < Number(g.msrp)) sale[g.productId] = Date.parse(g.saleEnds) || 0; });
+  const sale = {}, pr = {};
+  games.forEach(g => { if (g.productId && Number(g.price) < Number(g.msrp)) {
+    sale[g.productId] = Date.parse(g.saleEnds) || 0;
+    pr[String(g.productId).toUpperCase()] = [Number(g.price), Number(g.msrp), sale[g.productId]];
+  } });
   saveJsonToDrive_({ updatedAt: new Date().toISOString(), sale: sale }, ps ? "ps_onsale.json" : "xbox_onsale.json", (ps ? "PS_" : "") + "ONSALE_FILE_ID");
+  saveJsonToDrive_({ updatedAt: new Date().toISOString(), pr: pr }, ps ? "ps_saleprices.json" : "xbox_saleprices.json", (ps ? "PS_" : "") + "SALEPRICES_FILE_ID");
 }
 
 // Fetches one page with retries. Returns parsed JSON, or null if all attempts fail.
