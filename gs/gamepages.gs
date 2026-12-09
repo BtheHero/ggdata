@@ -966,6 +966,31 @@ function gamePagesFor_(pre) {
     [g.ed, g.rl, g.inb].forEach(l => (Array.isArray(l) ? l : []).forEach(r => { const x = Array.isArray(r) && r[0]; if (x && games[x] && games[x].pc && !pcr.includes(x)) pcr.push(x); }));
     if (pcr.length) g.pcr = pcr; else delete g.pcr;
   });
+  // edl: what tells apart a page's editions that have the same name ("Star Wars Outlaws Gold Edition" on Xbox and on PC,
+  // the two "Prey" of 2010 and 2017), the page's own included: {id: "PC" | "Xbox" | "PS4" | "PS5" | release year}. Only
+  // twins get one, and only when something tells them apart (otherwise their prices do). The site and the app add it to the
+  // name; kept apart from the rows, which they read by position.
+  const yearOf = x => { const r = games[x] && games[x].r; return r ? String(r).slice(0, 4) : ""; };
+  const platOf = x => ps ? (/-CUSA\d/.test(x) ? "PS4" : /-PPSA\d/.test(x) ? "PS5" : "") : games[x] ? (games[x].pc ? "PC" : "Xbox") : "";
+  Object.keys(games).forEach(id => {
+    const g = games[id];
+    delete g.edl;
+    if (g.a || g.x || !Array.isArray(g.ed) || !g.ed.length) return;
+    const rows = [[id, g.t]].concat(g.ed.filter(r => Array.isArray(r) && r[0] && r[1]).map(r => [r[0], r[1]]));
+    const groups = {};
+    rows.forEach(([x, t]) => { const k = norm_(t); (groups[k] = groups[k] || []).push(x); });
+    const edl = {};
+    Object.keys(groups).forEach(k => {
+      const ids = groups[k];
+      if (ids.length < 2) return;
+      // (platforms first, then release years; a label only when it differs within the group)
+      for (const f of [platOf, yearOf]) {
+        const v = ids.map(f);
+        if (v.every(Boolean) && new Set(v).size > 1) { ids.forEach((x, i) => { edl[x] = v[i]; }); return; }
+      }
+    });
+    if (Object.keys(edl).length) g.edl = edl;
+  });
   const shards = [];
   for (let n = 0; n < GAME_SHARDS; n++) shards.push({});
   Object.keys(games).forEach(id => { shards[shardOf_(id)][id] = games[id]; });
