@@ -185,7 +185,8 @@ function xAddOnsAll_() {
 // A game needs a similar description, a series, or (for games without a description) closely matching genres to be
 // picked at all. The number of store ratings breaks ties and keeps obscure games out. Never another edition of the same
 // game, nor add-ons and bundles. Each pick: [id, title, art, price, regular price].
-const RELATED_MAX = 8;
+// The site and app show 8; the 4 after them take the place of games a region's store doesn't sell (gtracker lib/gamepage.js ALSO_SHOWN).
+const RELATED_MAX = 12;
 const REL_TERMS = 25;         // most distinctive words kept per description
 const REL_TERM_GAMES = 80;    // best-known games kept per word, to find candidates
 // words that say nothing about what a game is like
