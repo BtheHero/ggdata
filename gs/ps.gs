@@ -482,8 +482,16 @@ function psMainProduct_(c, cache) {
   // the product named exactly like the game first: "The Last of Us Part II" (PS4) over "The Last of Us Part II
   // Remastered" (PS5), another game sold on the same store page; then one whose name starts with the game's
   // (of those, the one without an edition's name: "Resident Evil 4" over "Resident Evil 4 Gold Edition"; demos aside)
-  const named = ids.filter(id => key(id) === ck && !PS_DEMO.test(ep[id][3]) && !psElsewhere_(c, ep[id][3]));
-  return named.find(id => !PS_EDNAME.test(ep[id][3])) || named[0] || ids.find(id => key(id).indexOf(ck) === 0) || ids[0] || null;
+  const all = ids.filter(id => key(id) === ck && !PS_DEMO.test(ep[id][3]) && !psElsewhere_(c, ep[id][3]));
+  // (a game that costs money: not a product at $0, which is one the store no longer sells on its own, as Tales of Arise's
+  // "Tales of Arise PS4 & PS5" once only its Beyond the Dawn editions were sold; a free game's products may all be $0)
+  const paid = all.filter(id => ep[id][1] > 0), named = (psPrice_(c.price && c.price.basePrice) || 0) > 0 && paid.length ? paid : all;
+  // (a page named for one platform, "MLB The Show 24 PS4": that platform's product first; CUSA = PS4, PPSA = PS5)
+  const nm = String((c && c.name) || ""), only = /\bPS4\b/i.test(nm) && !/\bPS5\b/i.test(nm) ? /-CUSA\d/ : /\bPS5\b/i.test(nm) && !/\bPS4\b/i.test(nm) ? /-PPSA\d/ : null;
+  const first = only ? named.filter(id => only.test(id)).concat(named.filter(id => !only.test(id))) : named;
+  // the game itself, else the cheapest edition (its regular price)
+  return first.find(id => !PS_EDNAME.test(ep[id][3])) || first.slice().sort((x, y) => (ep[x][1] || 0) - (ep[y][1] || 0))[0] ||
+    ids.find(id => key(id).indexOf(ck) === 0) || ids[0] || null;
 }
 // A store page selling a PS4 game and another version of it for PS5 under its own name (The Last of Us Part II and The
 // Last of Us Part II Remastered): the PS4 game's name gets " (PS4)", so the two aren't taken for each other.
