@@ -522,7 +522,7 @@ function psTagPs4Deals_(ps4) {
 }
 // The name the full game list gives a store page (the rules above, on the products' names)
 function psTitleOf_(c, cache) {
-  const cp = psConceptPrice_(c, cache), pid = psMainProduct_(c, cache);
+  const cp = psConceptPrice_(c, cache), pid = psSeveralMain_(cp, psMainProduct_(c, cache), cache);
   const mn = !cp.title && pid && cache && cache.eprice && cache.eprice[pid] && cache.eprice[pid][3];
   const named = mn && PS_EDNAME.test(c.name || "") && !PS_EDNAME.test(mn) && psGameKey_(mn) === psGameKey_(c.name) ? String(mn).trim() : "";
   return psName_(cp.title || named || c.name);
@@ -599,6 +599,14 @@ function psRealGame_(c, cache) {
   const others = ids.filter(id => key(id).length >= 3 && key(id) !== ck && key(id).indexOf(ck) !== 0 && !PS_EDNAME.test(ep[id][3]));
   return others.length === 1 && !psElsewhere_(c, ep[others[0]][3]) ? others[0] : null;
 }
+// A page selling several games that the price names after its first product (psConceptPrice_: several): when that product
+// is a game and the main product a bundle or edition, the game is the main product ("Dark Mystery Bundle" sells
+// Dracula's Legacy first, then two bundles: its game is Dracula's Legacy, not the bundle named like the page). Not when
+// the first product is itself a bundle or edition (eFootball's Leo Messi Edition, the Far Cry Anthology Bundle).
+function psSeveralMain_(cp, pid, cache) {
+  const ep = (cache && cache.eprice) || {}, n = id => String((ep[id] && ep[id][3]) || "");
+  return cp && cp.several && cp.pid && pid && cp.pid !== pid && !PS_EDNAME.test(n(cp.pid)) && PS_EDNAME.test(n(pid)) ? cp.pid : pid;
+}
 function psConceptPrice_(c, cache) {
   let price = psPrice_(c.price && c.price.discountedPrice), base = psPrice_(c.price && c.price.basePrice);
   const ids = psConceptIds_(c), ep = (cache && cache.eprice) || {};
@@ -617,7 +625,7 @@ function psConceptPrice_(c, cache) {
   const games = new Set(ids.map(id => ep[id] && ep[id][3] && !PS_DEMO.test(ep[id][3]) ? psGameKey_(ep[id][3]) : "").filter(Boolean));
   const first = ep[ids[0]];
   if (games.size >= 3 && first && first[0] !== null && first[3]) {
-    return { price: first[0], base: first[1], title: psName_(String(first[3]).replace(/\s+[-–]\s+(standard edition|cross-gen bundle)$/i, "")), pid: ids[0] };
+    return { price: first[0], base: first[1], title: psName_(String(first[3]).replace(/\s+[-–]\s+(standard edition|cross-gen bundle)$/i, "")), pid: ids[0], several: true };
   }
   if (ids.length > 1) {
     const free = !!(c.price && c.price.isFree);   // $0 editions only count for free games
@@ -1232,7 +1240,7 @@ function psBuildCatalog_(games, max, trials, cache, t0) {
     const cp = psConceptPrice_(c, cache), price = cp.price, base = cp.base;
     if (price === null) return;   // not sold on its own (e.g. only in a bundle)
     const tiers = psFixTrial_(psTiers_(c.price, psConceptIds_(c)), c.id, trials || {});
-    const pid = psMainProduct_(c, cache) || "";
+    const pid = psSeveralMain_(cp, psMainProduct_(c, cache), cache) || "";
     if (cp.title && pid) franchise.push([rows.length, pid]);
     const p4 = !cp.title && psPs4Tag_(c, cache, pid);
     if (p4) ps4[pid] = 1;
