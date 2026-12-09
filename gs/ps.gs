@@ -625,7 +625,11 @@ function psConceptPrice_(c, cache) {
   const games = new Set(ids.map(id => ep[id] && ep[id][3] && !PS_DEMO.test(ep[id][3]) ? psGameKey_(ep[id][3]) : "").filter(Boolean));
   const first = ep[ids[0]];
   if (games.size >= 3 && first && first[0] !== null && first[3]) {
-    return { price: first[0], base: first[1], title: psName_(String(first[3]).replace(/\s+[-–]\s+(standard edition|cross-gen bundle)$/i, "")), pid: ids[0], several: true };
+    // (the first product is the page's game, unless it's a bundle or edition and the page's game (psMainProduct_) isn't:
+    // eFootball's page lists the Leo Messi Edition first, Fallout 4's the Game of the Year Edition; a standard edition is the game)
+    const ed = n => PS_EDNAME.test(n) && !/\bstandard edition\b/i.test(n), main = psMainProduct_(c, cache), me = main && ep[main];
+    const id = me && me[0] !== null && me[0] !== undefined && me[3] && main !== ids[0] && ed(String(first[3])) && !ed(String(me[3])) ? main : ids[0], e = ep[id];
+    return { price: e[0], base: e[1] === null ? e[0] : e[1], title: psName_(String(e[3]).replace(/\s+[-–]\s+(standard edition|cross-gen bundle)$/i, "")), pid: id, several: true };
   }
   if (ids.length > 1) {
     const free = !!(c.price && c.price.isFree);   // $0 editions only count for free games
