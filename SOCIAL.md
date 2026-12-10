@@ -2,10 +2,19 @@
 
 `jobs/social.js` posts deals from the data the jobs already build:
 
-- **Big deals on great games**: **2 a day on each store** (Xbox and PlayStation), picked by the scheduled store runs from games at least 75% off, with a Metascore of 83 or more and at least 2,000 ratings in the store, ranked by a mix of Metascore (45%), discount (25%) and popularity (30%, the number of store ratings on a log scale). Each game is posted at most once every 15 days on each store, whichever edition is on sale (the normal edition is the one posted when it qualifies, before a Deluxe, Ultimate or older-console one), games released more than 10 years ago are skipped (15 years for a game with 10,000 or more store ratings), and so are PC-only games. A game in the week's top 5 deals (below) that came out in the last 2 years needs only 50% off. The post reads "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." followed by the link (on Instagram, "Link in bio"; on Bluesky and Pinterest, the link card or pin), then the hashtags.
+- **Deals**: **3 a day on each store** (Xbox and PlayStation), picked by the scheduled store runs, from two kinds of deal:
+  - *big deals on great games*: at least 75% off, a Metascore of 83 or more and at least 2,000 ratings in the store (a game in the week's top 5 deals that came out in the last 2 years needs only 50% off);
+  - *games people are buying or talking about*: in the store's charts (best-selling, trending, most played, trending deals, deals on new releases, the site's most wishlisted) or in the game news, at least 40% off, a Metascore of 75 or more (or none yet), and 500+ store ratings or out in the last 2 years.
+
+  They're ranked by a mix of Metascore (25%), discount (20%), store ratings (15%, log scale), the charts (20%) and the news (20%):
+  - **Charts**: each run saves the store's charts (`data/social/<xbox|ps>-charts.json`, 3 days) and compares them with about a day before: a game climbing a chart (or new to it) counts most, one that has sat at the top for months little. Until the file has a day-old copy, only the place counts.
+  - **News**: each run reads the game news feeds the site's headlines page uses (IGN, GameSpot, Eurogamer, Polygon, Xbox Wire, Pure Xbox, Windows Central, PlayStation Blog, Push Square, PlayStation LifeStyle) and keeps 14 days of headlines (`data/social/<xbox|ps>-news.json`). Headlines naming the game count, and so do headlines about a **new game in its series** (70% as much): the series name followed by a number or "remake", "remaster", "reboot", "sequel", "revival" or "game", or after "next"/"new". So "Star Wars: KOTOR Remake leaked" lifts *Knights of the Old Republic*, "Persona 6 rumour" lifts *Persona 5 Royal*, "GTA 6" lifts *GTA V*. Each site counts once; headlines of the last 2 days count fully, the week half, older ones a quarter; 3 sites make the most. A wide brand isn't a series (*Star Wars: Knights of the Old Republic* is the Knights of the Old Republic series), and headlines about PS Plus or Game Pass don't count.
+  - **Sports games that come out every year** (Madden, EA Sports FC, College Football, NBA 2K, MLB The Show, WWE 2K, NHL, UFC, F1…): at most 1 a week on each store, only at its lowest price yet or 60% off, and without a Metascore they get no credit for one. They top the charts all year, and would otherwise take most days' posts.
+
+  Each game is posted at most once every 15 days on each store, whichever edition is on sale (the normal edition is the one posted when it qualifies, before a Deluxe, Ultimate or older-console one), games released more than 10 years ago are skipped (15 years for a game with 10,000 or more store ratings, and no limit when a new game in its series is in the news), and so are PC-only games and add-ons (passes, packs, expansions). The store run's log ("Post the big new deals…" step) lists each pick and the next few, with their charts and headlines. The post reads "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." followed by the link (on Instagram, "Link in bio"; on Bluesky and Pinterest, the link card or pin), then the hashtags.
 - **Weekly roundup**: Sundays at 16:23 UTC (`.github/workflows/social-weekly.yml`), the 5 best deals of the week on each store, linking to `/best-deals/<xbox|ps>`.
 
-**One at a time**: the runs above don't post straight away. They queue their posts, and **Social queue** (`.github/workflows/social-queue.yml`, every hour) posts the next one, so posts are spread over the day instead of several back to back. Posts go out between 13:00 and 3:00 UTC (8 AM to 10 PM Eastern), cut into 4 slots, one deal each, the stores taking turns: about 13:40, 16:40, 20:40 and 23:40 UTC (8:40 AM, 11:40 AM, 3:40 PM and 6:40 PM Eastern). A slot with nothing waiting yet is caught up later, at least 100 minutes after the last post. A store's queue holds at most a day's deals (2): a run picks only what fits, and a game it leaves out can still be picked by a later run. The weekly roundup goes first, on top of the day's deals. A post still waiting after 36 hours, or whose sale ends within 3 hours, is dropped. A manual **Social weekly** run still posts right away, and doesn't stop that week's Sunday post (it's remembered apart).
+**One at a time**: the runs above don't post straight away. They queue their posts, and **Social queue** (`.github/workflows/social-queue.yml`, every hour) posts the next one, so posts are spread over the day instead of several back to back. Posts go out between 13:00 and 3:00 UTC (8 AM to 10 PM Eastern), cut into 6 slots, one deal each, the stores taking turns: about every 2 hours 20 minutes from 13:00 UTC (8 AM Eastern). A slot with nothing waiting yet is caught up later, at least 100 minutes after the last post. A store's queue holds at most a day's deals (3): a run picks only what fits, and a game it leaves out can still be picked by a later run. The weekly roundup goes first, on top of the day's deals. A post still waiting after 36 hours, or whose sale ends within 3 hours, is dropped. A manual **Social weekly** run still posts right away, and doesn't stop that week's Sunday post (it's remembered apart).
 
 Each network posts only once its secrets are set (GitHub: Settings → Secrets and variables → Actions → New repository secret). Leave a network's secrets unset to skip it. If a post fails on one network, the others still post, and the store run never fails because of it.
 
@@ -43,7 +52,7 @@ When a game lacks the art of the right shape, the other one is shown whole on a 
 5. Secrets: `FB_PAGE_ID`, `FB_PAGE_TOKEN`, `IG_USER_ID`.
 
 Links aren't clickable in Instagram captions, so Instagram posts say "Link in bio": put `https://gamedealtrack.com` in
-the profile. Instagram allows 100 API posts a day; this posts at most 5 (4 deals, and the weekly roundup on Sundays).
+the profile. Instagram allows 100 API posts a day; this posts at most 7 (6 deals, and the weekly roundup on Sundays).
 
 ## Pinterest (free)
 
@@ -114,13 +123,16 @@ Repository variables, if the defaults don't suit (add them to the steps' `env` i
 
 | Variable | Default | |
 |---|---|---|
-| `SOCIAL_MIN_PCT` | 75 | Discount a deal needs |
+| `SOCIAL_MIN_PCT` | 75 | Discount a big deal needs |
+| `SOCIAL_TREND_MIN_PCT` | 40 | Discount a game in the charts or the news needs |
+| `SOCIAL_WEIGHTS` | 25,20,15,20,20 | The ranking's weights in percent: Metascore, discount, store ratings, charts, news |
+| `SOCIAL_SPORTS_WEEKLY` | 1 | Yearly sports games a week on each store |
 | `SOCIAL_MIN_METASCORE` | 83 | Metascore the game needs |
 | `SOCIAL_MIN_RATINGS` | 2000 | Ratings the game needs in the store |
-| `SOCIAL_DAILY` | 2 | Deals a day on each store (Xbox, PlayStation), spread through the posting hours |
+| `SOCIAL_DAILY` | 3 | Deals a day on each store (Xbox, PlayStation), spread through the posting hours |
 | `SOCIAL_HOURS` | 13-3 | Hours (UTC) posts go out, from-to |
 | `SOCIAL_MIN_GAP` | 100 | Minutes at least between two posts |
 | `X_DAILY_CAP` | 15 | Posts a day on X (through Buffer or X's paid API) |
 | `FB_GRAPH_VERSION` | v23.0 | Facebook Graph API version |
 
-What was posted: `data/social/<xbox|ps|weekly>-posted.json` in the bucket (a queued post counts). Delete an entry to allow a game to be posted again. Waiting posts: `data/social/<xbox|ps|weekly>-queue.json`; sent ones: `data/social/sent.json`.
+What was posted: `data/social/<xbox|ps|weekly>-posted.json` in the bucket (a queued post counts; `sport:<id>` entries count the week's sports posts). Delete an entry to allow a game to be posted again. Waiting posts: `data/social/<xbox|ps|weekly>-queue.json`; sent ones: `data/social/sent.json`.
