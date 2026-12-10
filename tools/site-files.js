@@ -22,7 +22,8 @@
 //                                       (their prices and sale ends; the whole file prices all ~31,000 PlayStation games) and
 //                                       the region's own deals (extra), slimmed the same way, with their Metascores.
 //
-// The price copies have no time in them, so a group whose games' prices didn't change comes out the same, and isn't uploaded again.
+// The price copies have no time in them, and the groups no rank, so a group whose games' prices didn't change comes out the same,
+// and isn't uploaded again.
 const SHARDS = 64;
 const PRICE_FILE = /^(xbox|ps)_prices_([A-Z]{2})\.json$/, SALES_FILE = /^(xbox|ps)_sales\.json$/;
 const TOP = 120;   // (the page shows 48; the rest stand in for add-ons and sales that end before the next update, which it leaves out)
@@ -119,8 +120,11 @@ function derive(rel, text, read) {
   out[`site/${plat}_prices_${code}.json`] = JSON.stringify(slim);
 
   const groups = Array.from({ length: SHARDS }, () => ({ prices: {}, ends: {}, mem: {}, na: [], nm: {} }));
-  const put = (field, obj) => Object.keys(obj || {}).sort().forEach(k => { groups[shardOf(k)][field][k] = obj[k]; });
-  put("prices", d.prices);
+  const put = (field, obj, f = v => v) => Object.keys(obj || {}).sort().forEach(k => { groups[shardOf(k)][field][k] = f(obj[k]); });
+  // without the store's popularity rank (an entry's third number): it moves at every update, so every group came out
+  // different and all 64 of every region were uploaded each run, ~25,000 R2 writes a day of the free plan's million a month.
+  // Game pages don't read it, and the app falls back to the US rank. (null keeps the later numbers in their places.)
+  put("prices", d.prices, v => Array.isArray(v) && v.length > 2 ? [v[0], v[1], null].concat(v.slice(3)) : v);
   put("ends", d.ends);
   put("mem", d.mem);
   put("nm", localNames(d));
