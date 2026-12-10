@@ -98,6 +98,9 @@ const cardOf = (plat, week) => {
   const c = {};
   ["tall", "wide"].forEach(shape => { const name = plat + "-" + week + "-" + shape + ".jpg", file = "social/img/" + name;   // file: in data/
     if (fs.existsSync(path.join(DATA, file))) c[shape] = { file, url: SITE + "/social-img/" + name }; });
+  // each game's own picture (jobs/social-card.js), for Instagram's carousel after the list
+  const slides = [1, 2, 3, 4, 5].map(i => plat + "-" + week + "-g" + i + "-tall.jpg").filter(n => fs.existsSync(path.join(DATA, "social/img/" + n)));
+  if (slides.length >= 2) c.slides = slides.map(n => SITE + "/social-img/" + n);
   return c.tall || c.wide ? c : null;
 };
 // the game's poster (its portrait store cover) at w wide and h high, all of it shown (black bars when it's narrower)
@@ -156,12 +159,37 @@ const ADDON_TITLE = /\b(season pass|character pass|car pass|dlc|expansion|soundt
 // a deal's text: "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." (the link follows it in the post)
 const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (" + pct + "% off)." +
   (ends && Date.parse(ends) ? " Deal ends " + new Date(ends).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "." : "");
+// the subscription a game on sale is also in, by its lowest tier (a higher tier has it too): "Also available on Game
+// Pass Premium." (PC Game Pass left unsaid: Premium says enough), "Game Pass Ultimate/PC" when it's in Ultimate and PC
+// Game Pass but no lower tier, "PS Plus Extra." (Premium unsaid). "" when it's in none.
+function subLine(plat, tiers) {
+  const t = new Set(tiers || []);
+  let name = "";
+  if (plat === "xbox") name = t.has("essential") ? "Essential" : t.has("premium") ? "Premium" : t.has("ultimate") ? (t.has("pc") ? "Ultimate/PC" : "Ultimate") : t.has("pc") ? "PC" : "";
+  else name = t.has("psessential") ? "Essential" : t.has("psextra") ? "Extra" : t.has("pspremium") ? "Premium" : "";
+  return !name ? "" : "Also available on " + (name === "PC" ? "PC Game Pass" : (plat === "xbox" ? "Game Pass " : "PS Plus ") + name) + ".";
+}
+// the game's own hashtag: its name without edition words, publisher brands or a bundle's second game, the subtitle only
+// when the name is one word ("#Cyberpunk2077", "#GrandTheftAutoV", "#BatmanArkhamKnight", "#MaddenNFL27", "#FinalFantasyVIIRebirth";
+// "#KnightsOfTheOldRepublic" for "Star Wars: Knights of the Old Republic"), "" when that's too short or long to be one
+function gameTag(title) {
+  const parts = String(title).replace(/[™®©]/g, "").replace(/ \+ .*$/, "").replace(EDITION_WORDS, " ").replace(/^\s*ea sports fc\b/i, "EA FC")
+    .replace(/^\s*(ea sports|tom clancy[’']s|sid meier[’']s)\s+/i, "")
+    .split(/:| - | – | — /).map(x => x.trim()).filter(Boolean);
+  let main = parts[1] && BRANDS.has(words(parts[0]).trim()) ? parts[1] : parts[0] || "";
+  if (parts[1] && !/\s/.test(main) && main === parts[0]) main += " " + parts[1];
+  // words in capitals read as words ("FINAL FANTASY" -> FinalFantasy), not short ones or numerals ("NFL", "VII")
+  const tag = main.normalize("NFKD").replace(/[^A-Za-z0-9\s]/g, "").split(/\s+/).filter(Boolean)
+    .map(w => w.length > 3 && w === w.toUpperCase() && !/^[IVX]+$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w[0].toUpperCase() + w.slice(1)).join("");
+  return tag.length >= 3 && tag.length <= 30 && /[A-Za-z]/.test(tag) ? tag : "";
+}
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
-  return { key: g.productId, name: g.title, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, g.title, p.price, p.currency, pct, g.saleEnds), line: "",
-    url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, ends: g.saleEnds || "",
-    deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "" } };   // for its pictures (jobs/social-card.js deals)
+  const sub = subLine(plat, g.tiers);
+  return { key: g.productId, name: g.title, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, g.title, p.price, p.currency, pct, g.saleEnds), line: sub,
+    url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, gameTag: gameTag(g.title), ends: g.saleEnds || "",
+    deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub } };   // for its pictures (jobs/social-card.js deals)
 }
 // ---------- trending: the store's charts, rising games and the news ----------
 // A deal's place in line mixes how good and well known the game is with what people are buying and talking about now:
@@ -475,7 +503,12 @@ const NETWORKS = {
       const s = await ok(await fetch(host + "/xrpc/com.atproto.server.createSession", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ identifier: env.BSKY_HANDLE, password: env.BSKY_APP_PASSWORD }) }), "Bluesky login");
       const auth = { authorization: "Bearer " + s.accessJwt };
-      const text = fit([p.head, p.line, p.tags.map(t => "#" + t).join(" ")], 300);
+      // the hashtags Bluesky's gaming and deal feeds collect posts by, and the game's own (people follow game tags); more,
+      // unseen, in the post's tags (search and feeds read them too)
+      const store = p.plat === "ps" || /PlayStation/.test(p.tags.join(" ")) ? "ps" : "xbox";
+      const shown = [p.gameTag, "GameDeals", store === "ps" ? "PlayStation" : "Xbox", "Gaming"].filter(Boolean);
+      const hidden = [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX", "VideoGames", "GamingDeals"];
+      const text = fit([p.head, p.line, shown.map(t => "#" + t).join(" ")], 300);
       // hashtags as facets (byte offsets), so they're clickable
       const facets = [], enc = new TextEncoder();
       for (const m of text.matchAll(/#(\w+)/g)) {
@@ -497,7 +530,7 @@ const NETWORKS = {
         } catch (e) { console.log("  Bluesky: no image (" + e.message + ")"); }
       }
       const r = await ok(await fetch(host + "/xrpc/com.atproto.repo.createRecord", { method: "POST", headers: Object.assign({ "content-type": "application/json" }, auth),
-        body: JSON.stringify({ repo: s.did, collection: "app.bsky.feed.post", record: { $type: "app.bsky.feed.post", text, facets, createdAt: new Date().toISOString(),
+        body: JSON.stringify({ repo: s.did, collection: "app.bsky.feed.post", record: { $type: "app.bsky.feed.post", text, facets, tags: hidden, createdAt: new Date().toISOString(),
           langs: ["en"], embed: { $type: "app.bsky.embed.external", external } } }) }), "Bluesky post");
       return r.uri;
     }
@@ -521,17 +554,32 @@ const NETWORKS = {
     async post(p) {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
-      const caption = [[p.head, p.line].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", p.tags.concat(["VideoGames", "Gaming"]).map(t => "#" + t).join(" ")].join("\n\n");
-      const c = await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
-        body: new URLSearchParams({ image_url: pic(p, 1080, "tall"), caption, access_token: env.FB_PAGE_TOKEN }) }), "Instagram upload");
-      for (let i = 0; i < 12; i++) {   // the image is fetched and processed by Instagram first
-        const st = await ok(await fetch(GRAPH + "/" + c.id + "?fields=status_code&access_token=" + encodeURIComponent(env.FB_PAGE_TOKEN)), "Instagram status");
-        if (st.status_code === "FINISHED") break;
-        if (st.status_code === "ERROR" || st.status_code === "EXPIRED") throw new Error("Instagram couldn't process the image (" + st.status_code + ")");
-        await new Promise(r => setTimeout(r, 5000));
+      const caption = [[p.head, p.line].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [p.gameTag].concat(p.tags, ["VideoGames", "Gaming"]).filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
+      const media = async fields => (await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
+        body: new URLSearchParams(Object.assign(fields, { access_token: env.FB_PAGE_TOKEN })) }), "Instagram upload")).id;
+      const ready = async id => {   // each image is fetched and processed by Instagram first
+        for (let i = 0; i < 12; i++) {
+          const st = await ok(await fetch(GRAPH + "/" + id + "?fields=status_code&access_token=" + encodeURIComponent(env.FB_PAGE_TOKEN)), "Instagram status");
+          if (st.status_code === "FINISHED") return;
+          if (st.status_code === "ERROR" || st.status_code === "EXPIRED") throw new Error("Instagram couldn't process the image (" + st.status_code + ")");
+          await new Promise(r => setTimeout(r, 5000));
+        }
+      };
+      let id;
+      // the weekly roundup: a carousel, the list then each game (swiped through, carousels reach far more people than
+      // single pictures); a single picture if one of them fails
+      const slides = p.card && p.card.tall && p.card.slides ? [p.card.tall.url].concat(p.card.slides).slice(0, 10) : null;
+      if (slides) {
+        try {
+          const kids = [];
+          for (const u of slides) { const k = await media({ image_url: u, is_carousel_item: "true" }); await ready(k); kids.push(k); }
+          id = await media({ media_type: "CAROUSEL", children: kids.join(","), caption });
+        } catch (e) { console.log("  Instagram carousel failed (" + e.message + "): a single picture instead"); id = null; }
       }
+      if (!id) id = await media({ image_url: pic(p, 1080, "tall"), caption });
+      await ready(id);
       const r = await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media_publish", { method: "POST",
-        body: new URLSearchParams({ creation_id: c.id, access_token: env.FB_PAGE_TOKEN }) }), "Instagram publish");
+        body: new URLSearchParams({ creation_id: id, access_token: env.FB_PAGE_TOKEN }) }), "Instagram publish");
       return r.id;
     }
   },
@@ -687,7 +735,7 @@ async function postNow(p, nets) {
   let any = false;
   if (p.deal && PLAT[p.plat]) {   // a deal queued before the wording changed gets today's wording
     const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
-    p.head = dealText(p.plat, name, p.deal.price, p.deal.currency, p.deal.pct, p.deal.ends); p.line = "";
+    p.head = dealText(p.plat, name, p.deal.price, p.deal.currency, p.deal.pct, p.deal.ends); p.line = p.deal.sub || "";
   }
   if (p.pics) for (const k of Object.keys(p.pics)) {   // a deal picture the site can't serve (yet): the plain poster instead
     const r = await fetch(p.pics[k].url).catch(() => null);

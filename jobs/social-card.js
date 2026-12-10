@@ -3,7 +3,7 @@
 //   node jobs/social-card.js          both stores, this week's list (data/weekly/<plat>-index.json, newest week)
 //   node jobs/social-card.js deals xbox|ps   the queued deal posts' pictures (data/social/<plat>-queue.json, after
 //                                     jobs/social.js deals): the game's art filling the picture, with the
-//                                     store's logo and the site's address, one per network's shape (SHAPES below:
+//                                     store's logo (no site address), one per network's shape (SHAPES below:
 //                                     <plat>-deal-<date>-<id>-<tall|poster|wide|link>.jpg). Each item gets them as "pics";
 //                                     jobs/social.js uses them, else the plain art.
 //   node jobs/social-card.js deals resend   the same for data/social/resend-queue.json (.github/workflows/social-resend.yml)
@@ -34,8 +34,8 @@ const MARK = (c1, c2, c3) => `<svg viewBox="0 0 48 48"><defs>
   <path d="M12.5 18.5v8m-4-4h8" stroke="#08110e" stroke-width="3.4" stroke-linecap="round"/>
   <circle cx="29.5" cy="18.8" r="2.7" fill="url(#G)"/><circle cx="37.7" cy="26.4" r="2.7" fill="url(#G)"/><path d="M38.3 17.4l-9.4 10.4" stroke="url(#G)" stroke-width="3" stroke-linecap="round"/></svg>`;
 
-// tall (1080×1350): a header, the 5 games one under another, the site. wide (1200×630, shown about 350-500 px wide in
-// the feeds): the header and site on the left, the 5 games on the right in one list, its text big enough to read on a phone
+// tall (1080×1350): a header, the 5 games one under another. wide (1200×630, shown about 350-500 px wide in the feeds):
+// the header on the left, the 5 games on the right in one list, its text big enough to read on a phone
 function html(plat, wk, games, shape) {
   const P = PLAT[plat], tall = shape === "tall";
   const rows = games.map((g, i) => {
@@ -49,7 +49,7 @@ function html(plat, wk, games, shape) {
   // sizes: [tall, wide]
   const z = (a, b) => (tall ? a : b) + "px";
   const head = `<div class="hd">${MARK(P.c1, P.c2, P.c3)}<div><h1>This week's top 5 <i>${P.name}</i> Deals</h1><div class="dt">${fmtDay(wk.start)} – ${fmtDay(wk.end)}</div></div></div>`;
-  const foot = `<div class="ft"><b>game<i>deal</i>track.com</b></div>`;
+  const foot = "";   // no site address: on a picture it makes the account look like a bot's
   return `<!doctype html><html><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Figtree:wght@500;600;700;800&display=block" rel="stylesheet">
 <style>
@@ -85,7 +85,8 @@ ${tall ? head + `<div class="ls">${rows}</div>` + foot : `<div class="side">${he
 </body></html>`;
 }
 
-// one deal: the game's art filling the picture, with the store's logo (no name) and the site's address on it (the discount is in the post's text).
+// one deal: the game's art filling the picture, with the store's logo (no name) on it; no site address, which makes it
+// look like a bot's post (the discount is in the post's text).
 // fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (art of
 // another shape, e.g. a portrait poster on a wide picture, when the game has no art of the right shape)
 // a deal's 16:9 art when its queue item has none: the media job (jobs/media.js, once a day) may have found it since
@@ -130,15 +131,10 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
 .plat{position:absolute;left:${r(.045)}px;top:${r(.045)}px;display:flex;align-items:center;padding:${r(.016)}px;
   border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);box-shadow:0 8px 26px rgba(0,0,0,.35)}
 .plat img{height:${r(.072)}px;width:auto;display:block}
-.site{position:absolute;left:0;right:0;bottom:${r(.045)}px;display:flex;align-items:center;justify-content:center;gap:${r(.014)}px;
-  font:700 ${r(.036)}px/1 Unbounded;letter-spacing:-.02em;text-shadow:0 2px 14px rgba(0,0,0,.6)}
-.site svg{width:${r(.055)}px;height:${r(.055)}px;filter:drop-shadow(0 4px 12px rgba(0,0,0,.5))}
-.site i{font-style:normal;color:${P.c1}}
 </style></head><body>
 ${fit === "cover" ? "" : `<div class="bg"></div>`}<img class="art" src="${img}">
 <div class="sh t"></div><div class="sh b"></div>
 <div class="plat"><img src="${LOGO[plat]}" alt="${P.name}" onerror="this.parentNode.remove()"></div>
-<div class="site">${MARK(P.c1, P.c2, P.c3)}<span>game<i>deal</i>track.com</span></div>
 </body></html>`;
 }
 
@@ -226,10 +222,27 @@ async function main() {
       await page.close();
       console.log("Social card: social/img/" + path.basename(file) + " (" + t.games.map(g => g.title).join(", ") + ")");
     }
+    // and each game on its own picture (4:5, as the daily deals'), after the list in Instagram's carousel (jobs/social.js
+    // cardOf): <plat>-<week>-g<1-5>-tall.jpg. One that can't be drawn is left out of the carousel.
+    for (const [i, g] of t.games.entries()) {
+      const poster = fullImg(g.image), hero = wideArt(plat, g.id), name = plat + "-" + t.wk.week + "-g" + (i + 1) + "-tall.jpg";
+      let done = false;
+      for (const [src, fit] of [[poster, "cover"], [hero || fullImg(g.sq), "frame"]].filter(x => x[0])) {
+        const page = await b.newPage({ viewport: { width: 1080, height: 1350 } });
+        await page.setContent(dealHtml(plat, g, 1080, 1350, src, fit), { waitUntil: "networkidle", timeout: 60000 }).catch(() => {});
+        await page.evaluate(() => document.fonts.ready);
+        if (await page.evaluate(() => { const i = document.querySelector(".art"); return !!(i && i.complete && i.naturalWidth); })) {
+          await page.screenshot({ path: path.join(out, name), type: "jpeg", quality: 88 }); done = true; }
+        await page.close();
+        if (done) break;
+      }
+      if (fs.existsSync(path.join(out, name)) && !done) fs.unlinkSync(path.join(out, name));   // last week's, when this one failed
+      console.log("Social card: " + (done ? "social/img/" + name : "no picture for " + g.title));
+    }
   }
-  // keep the last 8 weeks
+  // keep the last 8 weeks (each: the list's 2 pictures and up to 5 games')
   const files = fs.readdirSync(out).sort();
-  ["xbox", "ps"].forEach(p => files.filter(f => f.startsWith(p + "-") && !f.includes("-deal-")).reverse().slice(16).forEach(f => fs.unlinkSync(path.join(out, f))));
+  ["xbox", "ps"].forEach(p => files.filter(f => f.startsWith(p + "-") && !f.includes("-deal-")).reverse().slice(8 * 7).forEach(f => fs.unlinkSync(path.join(out, f))));
   await b.close();
 }
 if (require.main === module) {
