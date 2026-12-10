@@ -1,5 +1,5 @@
 // The week's franchise sale on each store: a game series with several of its games on sale at once ("The Resident Evil
-// franchise is on sale on Xbox: 6 games from $7.99"). jobs/social-card.js franchise picks it and draws its pictures,
+// franchise is on sale on Xbox: 6 games from $7.99"). jobs/franchise-card.js picks it and draws its pictures,
 // jobs/social.js franchise queues its posts (.github/workflows/social-franchise.yml, once a week). See SOCIAL.md.
 //
 //   node jobs/franchise.js        prints this week's ranking on both stores (nothing is written)

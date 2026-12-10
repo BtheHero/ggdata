@@ -4,15 +4,14 @@
 //                                       discount, a high Metascore, many store ratings) and on games in the store's charts
 //                                       or the game news (dealPosts), each game once every REPOST_DAYS;
 //                                       SOCIAL_DAILY deals a day per store (default 3), spread through the day
-//   node jobs/social.js weekly          once a week: the week's 5 best deals on Xbox and on PlayStation (data/weekly/…)
 //   node jobs/social.js franchise       once a week: the week's franchise sale on each store ("The Resident Evil franchise
 //                                       is on sale on Xbox: 6 games from $7.99"; jobs/franchise.js, after jobs/franchise-card.js)
 //   node jobs/social.js next            every hour: posts the next waiting post, if the last one is far enough behind
 //
-// The first three don't post: they queue (see "the queue" below), so posts go out one at a time through the day instead
-// of several back to back. SOCIAL_NOW=1 posts right away instead (the weekly roundup's manual runs).
+// The first two don't post: they queue (see "the queue" below), so posts go out one at a time through the day instead
+// of several back to back. SOCIAL_NOW=1 posts right away instead (the franchise sale's manual runs).
 //
-// What was posted is kept in data/social/<xbox|ps|weekly|franchise>-posted.json (uploaded with the other files), so a deal isn't
+// What was posted is kept in data/social/<xbox|ps|franchise>-posted.json (uploaded with the other files), so a deal isn't
 // posted again on the next run. One file per job, so the Xbox and PlayStation runs can't overwrite each other's.
 //
 // Each network posts only when its secrets are set; the others are skipped. SOCIAL_DRY_RUN=1 prints the posts and sends
@@ -96,16 +95,6 @@ function heroOf(plat, id) {
 }
 const wide = (u, w) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) + "&w=" + w + "&h=" + Math.round(w * 9 / 16) + "&fit=cover&output=jpg&q=85" : "";
 // the picture a network shows: the hero art when the game has one (16:9), else the cover (square)
-// the weekly roundup's own pictures (jobs/social-card.js): a tall one (Instagram, Pinterest) and a wide one (Bluesky, Facebook)
-const cardOf = (plat, week) => {
-  const c = {};
-  ["tall", "wide", "poster"].forEach(shape => { const name = plat + "-" + week + "-" + shape + ".jpg", file = "social/img/" + name;   // file: in data/
-    if (fs.existsSync(path.join(DATA, file))) c[shape] = { file, url: SITE + "/social-img/" + name }; });
-  // each game's own picture (jobs/social-card.js), for Instagram's carousel after the list
-  const slides = [1, 2, 3, 4, 5].map(i => plat + "-" + week + "-g" + i + "-tall.jpg").filter(n => fs.existsSync(path.join(DATA, "social/img/" + n)));
-  if (slides.length >= 2) c.slides = slides.map(n => SITE + "/social-img/" + n);
-  return c.tall || c.wide ? c : null;
-};
 // the game's poster (its portrait store cover) at w wide and h high, all of it shown (black bars when it's narrower)
 const poster = (u, w, h) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) + "&w=" + w + "&h=" + h + "&fit=contain&cbg=000000&output=jpg&q=85" : "";
 // the picture for a network's shape: "tall" 4:5 (Instagram), "poster" 2:3 (Pinterest), "wide" 16:9 (X, Facebook), "link"
@@ -443,27 +432,13 @@ async function dealPosts(plat) {
   };
 }
 
-// the week's 5 best deals still on sale, as the weekly roundup posts them (and jobs/social-card.js draws them)
+// the week's 5 best deals still on sale (the site's /best-deals): their games are posted from a smaller discount
 function weekTop(plat) {
   const idx = read("weekly/" + plat + "-index.json", { weeks: [] }), wk = (idx.weeks || [])[0];
   if (!wk) return [];
   const games = (read("weekly/" + plat + "-" + wk.week + ".json", { games: [] }).games || [])
     .filter(g => !g.pc && !(g.ends && Date.parse(g.ends) <= Date.now())).slice(0, 5);
   return Object.assign(games, { wk });
-}
-function weeklyPosts() {
-  // a manual run (SOCIAL_NOW) is remembered apart ("m:<plat>"), so a test during the week doesn't stop Sunday's post
-  const posted = read("social/weekly-posted.json", {}), posts = [], mark = plat => (env.SOCIAL_NOW === "1" ? "m:" : "") + plat;
-  for (const plat of ["xbox", "ps"]) {
-    const top = weekTop(plat), wk = top.wk;
-    if (!wk || (posted[mark(plat)] === wk.week && env.SOCIAL_FORCE !== "1")) continue;   // SOCIAL_FORCE=1: post again (a manual test)
-    if (top.length < 3) continue;
-    posts.push({ key: plat, week: wk.week, title: "This week's best " + PLAT[plat].name + " deals",
-      head: "🎮 This week's best " + PLAT[plat].name + " deals\n",   // a blank line before the list
-      line: top.map((g, i) => (i + 1) + ". " + g.title + " " + money(g.price, g.currency) + " (-" + pctOff(g) + "%)").join("\n"),
-      url: SITE + "/best-deals/" + plat, image: fullImg(top[0].sq || top[0].image), hero: heroOf(plat, top[0].id), card: cardOf(plat, wk.week), tags: PLAT[plat].tags });
-  }
-  return { posts, remember: keys => { posts.filter(p => keys.includes(p.key)).forEach(p => { posted[mark(p.key)] = p.week; }); write("social/weekly-posted.json", posted); } };
 }
 
 // the week's franchise sale on each store (jobs/franchise.js picks it, jobs/franchise-card.js draws it and writes
@@ -591,7 +566,7 @@ const NETWORKS = {
         }
       };
       let id;
-      // the weekly roundup: a carousel, the list then each game (swiped through, carousels reach far more people than
+      // the franchise sale: a carousel, its cover then its games (swiped through, carousels reach far more people than
       // single pictures); a single picture if one of them fails
       const slides = p.card && p.card.tall && p.card.slides ? [p.card.tall.url].concat(p.card.slides).slice(0, 10) : null;
       if (slides) {
@@ -729,7 +704,7 @@ async function resendPost(nets) {
 }
 
 // ---------- the queue: one post at a time, spread over the day ----------
-// The store runs and the weekly roundup don't post: they add their posts to data/social/<xbox|ps|weekly>-queue.json
+// The store runs and the franchise sale don't post: they add their posts to data/social/<xbox|ps|franchise>-queue.json
 // (each file written by its own job only), and `node jobs/social.js next` (.github/workflows/social-queue.yml, every hour)
 // posts the next one when its time has come. What it sent is in data/social/sent.json (its own file).
 //   SOCIAL_HOURS     the hours (UTC) posts go out, "13-3": 13:00 to 2:59 UTC = 8 AM to 10 PM Eastern
@@ -738,7 +713,7 @@ async function resendPost(nets) {
 //                    a slot missed (nothing waiting yet) is caught up later, at least SOCIAL_MIN_GAP minutes after the last
 //   SOCIAL_MIN_GAP   minutes at least between two posts (default 100)
 //   SOCIAL_KEEP_HOURS  a post still waiting after this many hours is dropped (default 36): the deal is old news by then
-const QUEUES = ["weekly", "franchise", "xbox", "ps"];   // the weekly roundup and the franchise sale first
+const QUEUES = ["franchise", "xbox", "ps"];   // the franchise sale first
 const STORES = Object.keys(PLAT);
 const [H_FROM, H_TO] = String(env.SOCIAL_HOURS || "13-3").split("-").map(Number);
 const MIN_GAP = Number(env.SOCIAL_MIN_GAP || 100);
@@ -789,9 +764,9 @@ async function next(nets) {
               "deals today: " + STORES.map(s => PLAT[s].name + " " + count(s) + "/" + DAILY).join(", ") + ", " + due + " of " + slots + " slots begun") +
               "; last post " + (log.last ? Math.round(since) + " min ago" : "never"));
   if (!waiting.length || into < 0 || since < MIN_GAP) return;
-  // the weekly roundup and the franchise sale first (outside the deals' slots); else a deal, when a slot is due: from the store with the fewest posted today (the other
+  // the franchise sale first (outside the deals' slots); else a deal, when a slot is due: from the store with the fewest posted today (the other
   // store than the last post's on a tie), its oldest waiting first. A store's deals beyond today's DAILY wait for tomorrow.
-  let p = waiting.find(it => it.plat === "weekly") || waiting.find(it => it.plat === "franchise");
+  let p = waiting.find(it => it.plat === "franchise");
   if (!p && deals.length < due) {
     const ok = waiting.filter(it => STORES.includes(it.plat) && count(it.plat) < DAILY);
     ok.sort((a, b) => count(a.plat) - count(b.plat) || (a.plat === log.lastPlat) - (b.plat === log.lastPlat) || a.queuedAt.localeCompare(b.queuedAt));
@@ -815,8 +790,8 @@ async function next(nets) {
 
 (async () => {
   const [mode, plat] = process.argv.slice(2);
-  if (!(mode === "weekly" || mode === "franchise" || mode === "next" || (mode === "deals" && PLAT[plat]) || (mode === "resend" && (plat === "prepare" || plat === "post")))) {
-    console.log("usage: node jobs/social.js deals xbox|ps | weekly | franchise | next | resend prepare|post"); process.exit(1); }
+  if (!(mode === "franchise" || mode === "next" || (mode === "deals" && PLAT[plat]) || (mode === "resend" && (plat === "prepare" || plat === "post")))) {
+    console.log("usage: node jobs/social.js deals xbox|ps | franchise | next | resend prepare|post"); process.exit(1); }
   if (mode === "resend" && plat === "prepare") return resendPrepare();
   const only = (env.SOCIAL_ONLY || "").toLowerCase().split(/[\s,]+/).filter(Boolean);   // a manual test on some networks only
   const nets = Object.keys(NETWORKS).filter(n => NETWORKS[n].ready() && (!only.length || only.includes(n)));
@@ -825,7 +800,7 @@ async function next(nets) {
                 "; IG_USER_ID: " + (!env.IG_USER_ID ? "not set" : /^\d+$/.test(env.IG_USER_ID) ? "a number (good)" : "not a number"));
   if (mode === "next") return next(nets);
   if (mode === "resend") return resendPost(nets);
-  const job = mode === "weekly" ? weeklyPosts() : mode === "franchise" ? franchisePosts() : await dealPosts(plat);
+  const job = mode === "franchise" ? franchisePosts() : await dealPosts(plat);
   // SOCIAL_NOW=1 (a manual run): post right away instead of queueing
   const now = env.SOCIAL_NOW === "1";
   console.log("Social " + mode + (plat ? " " + plat : "") + ": " + job.posts.length + " to " + (now ? "post" : "queue") +
@@ -836,7 +811,7 @@ async function next(nets) {
     return;
   }
   if (!now) {   // queued: it counts as posted, so the next run doesn't pick it again
-    enqueue(mode === "weekly" || mode === "franchise" ? mode : plat, job.posts);
+    enqueue(mode === "franchise" ? mode : plat, job.posts);
     job.remember(job.posts.map(p => p.key));
     return;
   }

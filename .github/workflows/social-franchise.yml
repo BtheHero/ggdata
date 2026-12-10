@@ -3,7 +3,7 @@
 name: Social franchise
 on:
   schedule:
-    - cron: "37 15 * * 3"   # Wednesday afternoon in Europe, morning in the US (the weekly roundup is on Sundays)
+    - cron: "37 15 * * 3"   # Wednesday afternoon in Europe, morning in the US
   workflow_dispatch:
     inputs:
       force:
