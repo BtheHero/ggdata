@@ -471,7 +471,8 @@ function weeklyPosts() {
 // price, when the sale ends; its link the site's short /<store>/franchise/<slug> (the store's search, those games on sale)
 function franchisePosts() {
   const posted = read("social/franchise-posted.json", {}), posts = [];
-  for (const plat of ["xbox", "ps"]) {
+  const only = env.FRANCHISE_STORE;   // a manual run for one store: the other's file is last week's
+  for (const plat of ["xbox", "ps"].filter(p => !only || only === "both" || p === only)) {
     const { fr, pics } = read("social/franchise-" + plat + ".json", {});
     if (!fr || !pics) continue;
     const key = plat + ":" + fr.key, last = posted[key];
