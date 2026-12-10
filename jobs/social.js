@@ -745,6 +745,9 @@ async function postNow(p, nets) {
     if (!r || !r.ok) { console.log("  picture " + p.pics[k].url + " isn't served (" + (r ? r.status : "no answer") + "): the plain poster instead"); delete p.pics[k]; }
   }
   for (const n of nets) {
+    // a deal without portrait art (jobs/social-card.js: PlayStation's store art is square, and no Xbox or Steam cover of
+    // the same name was found) skips the networks that show a portrait picture: a square there comes out zoomed in
+    if (p.deal && p.portrait === false && (n === "instagram" || n === "pinterest")) { console.log("  " + n + ": skipped, no portrait art for " + p.title); continue; }
     try { console.log("  " + n + ": " + p.title + " → " + await NETWORKS[n].post(p)); any = true; }
     catch (e) { console.log("  " + n + " failed: " + p.title + ": " + e.message); }
   }
