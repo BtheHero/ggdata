@@ -55,8 +55,8 @@ function wideArt(plat, id) {
 const sized = (u, w) => u + (u.includes("?") ? "&" : "?") + "w=" + w;
 // ---------- portrait art, for Instagram (4:5) and Pinterest (2:3) ----------
 // PlayStation's store art is square, and an Xbox game's cover can be too: filling a portrait picture, a square comes out
-// zoomed in, its title cut off. A deal's portrait cover: an Xbox game's own from the Xbox store (data/xbox_posters.json,
-// covers jobs/media.js checked are portrait); else Steam's (its 600×900 library cover) for a game of the same name; else
+// zoomed in, its title cut off. A deal's portrait cover: the game's own from its store (Xbox: data/xbox_posters.json,
+// covers jobs/media.js checked are portrait; PlayStation: its portrait banner, sonyArt below); else Steam's (its 600×900 library cover) for a game of the same name; else
 // the Xbox store's for a game of the same name. Steam before Xbox for a PlayStation game: Xbox covers can carry an "Xbox
 // One & Xbox Series" banner, which is why Xbox games whose name says Xbox (a cross-generation bundle) are left out.
 // Only the same name (case, punctuation and platform words aside): another edition's or game's art is worse than none.
@@ -80,9 +80,23 @@ async function steamArt(title, name) {
     return "";
   } catch (e) { console.log("Deal card " + title + ": Steam search failed: " + e.message); return ""; }
 }
+// a PlayStation game's own portrait cover (its "PORTRAIT_BANNER", 2:3, PlayStation's branding), from the store's details
+// of the product (metGetProductById, as jobs/media.js); the data jobs keep only its square art. Old PS4 listings have none.
+const PS_PRODUCT_HASH = "a128042177bd93dd831164103d53b73ef790d56f51dae647064cb8f9d9fc9d1a";
+async function sonyArt(pid) {
+  try {
+    const r = await fetch("https://web.np.playstation.com/api/graphql/v1/op?operationName=metGetProductById&variables=" + encodeURIComponent(JSON.stringify({ productId: pid })) +
+      "&extensions=" + encodeURIComponent(JSON.stringify({ persistedQuery: { version: 1, sha256Hash: PS_PRODUCT_HASH } })),
+      { headers: { "x-psn-store-locale-override": "en-US", "content-type": "application/json" }, signal: AbortSignal.timeout(15000) });
+    const p = r.ok ? ((await r.json()).data || {}).productRetrieve || {} : {};
+    const m = (p.media || []).concat((p.concept || {}).media || []).find(x => x.role === "PORTRAIT_BANNER" && x.type === "IMAGE" && x.url);
+    return m ? m.url : "";
+  } catch (e) { console.log("Deal card " + pid + ": PlayStation store details failed: " + e.message); return ""; }
+}
 async function portraitArt(plat, it) {
   if (!xbPosters) xbPosters = load("xbox_posters.json") || {};
   if (plat === "xbox" && xbPosters[it.key]) return [fullImg(xbPosters[it.key]), "the Xbox store"];
+  if (plat === "ps") { const u = await sonyArt(it.key); if (u) return [u, "the PlayStation store"]; }
   const title = it.name || String(it.title || "").replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""), name = sameName(title);
   if (!name) return ["", ""];
   const steam = await steamArt(title, name);
