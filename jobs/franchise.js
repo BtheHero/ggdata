@@ -14,12 +14,14 @@
 //     and on sale for at least MIN_DAYS more; bundles of several games (trilogies, collections) don't count
 //   - at least MIN_GAMES of them, MIN_KNOWN of them with a Metascore or among the store's best-selling 10%
 //   - not posted in the last COOLDOWN_DAYS on that store
-//   - ranked by: how well its games sell (and whether they're in the store's charts) 30, Metascore 20, news of a new game
+//   - big: well known apart from this sale (fame, below: its games' sales, Metascore and how often the news names it),
+//     at least MIN_FAME; a week with no big franchise on sale has no franchise post
+//   - the big ones ranked by: how well its games sell (and whether they're in the store's charts) 30, Metascore 20, news of a new game
 //     in the series (a sequel, a remake, a leak) 20, discount 15, number of games (up to 6) 15
 const fs = require("fs"), path = require("path");
 const { words, EDITION_WORDS, newsTitle, seriesOf } = require("./series.js");
 const DATA = path.resolve(process.env.DATA_DIR || "data");
-const MIN_GAMES = 3, MIN_KNOWN = 2, MIN_PCT = 40, MIN_DAYS = 2, COOLDOWN_DAYS = 60, PAGE = 7;
+const MIN_GAMES = 3, MIN_KNOWN = 2, MIN_PCT = 40, MIN_DAYS = 2, COOLDOWN_DAYS = 60, PAGE = 7, MIN_FAME = 22;
 const ADDON = /\b(season pass|character pass|car pass|dlc|expansion|soundtrack|costume|pack|content|membership|treasure map|add-?ons?|upgrade|points|coins|currency|v-bucks|crowns|shark card|skins?|bounty)\b/i;
 const MULTI = /\b(trilogy|collection|bundle|saga|anthology|kollection|double pack|redux)\b|\+|&/i;
 const STORE = { xbox: { name: "Xbox", dir: "xbox" }, ps: { name: "PlayStation", dir: "playstation" } };
@@ -104,14 +106,24 @@ function pick(plat, opts) {
     const nw = clamp01(Object.values(sites).reduce((a, h) => a + h.w, 0) / 4);
     const deal = games.reduce((a, x) => a + x.pct, 0) / games.length / 100, size = Math.min(games.length, 6) / 6;
     const score = 30 * pop + 20 * clamp01((avgmc - 70) / 20) + 20 * nw + 15 * deal + 15 * size;
-    ranked.push({ key: s, score, games, news: Object.values(sites).map(h => h.t) });
+    // how big it is, apart from this sale: how well its games sell 40, their Metascore 10, the headlines of the last 14
+    // days that name it (whatever they say) 2 each, up to 5. Below MIN_FAME it isn't posted (a week without a big one
+    // has no franchise post): with the store data of Dec 2026, Resident Evil, Halo, Mortal Kombat, Fable and Monster
+    // Hunter pass on Xbox, Battlefield, Call of Duty, Doom, Final Fantasy and Guilty Gear on PlayStation; Tomb Raider,
+    // Naruto, Saints Row and Dragon Ball don't
+    const named = new RegExp(" " + s + " "), talk = heads.filter(h => named.test(h.n)).length;
+    const fame = 40 * pop + 10 * clamp01((avgmc - 70) / 20) + 2 * Math.min(talk, 5);
+    ranked.push({ key: s, score, fame, games, news: Object.values(sites).map(h => h.t), r1: ranks[0], r2: ranks[1], charts: games.filter(x => x.chart).length, avgmc, talk });
   }
-  ranked.sort((a, b) => b.score - a.score);
-  if (o.log) ranked.slice(0, 8).forEach((f, i) => console.log("  " + (i ? "next  " : "picked") + " " + f.score.toFixed(1) + "  " + f.key + ": " + f.games.length +
+  ranked.sort((a, b) => (b.fame >= MIN_FAME) - (a.fame >= MIN_FAME) || b.score - a.score);   // the big ones first
+  if (o.all) ranked.forEach(f => console.log([f.key, f.score.toFixed(1), f.fame.toFixed(1), f.games.length, f.r1, f.r2, f.charts, f.avgmc.toFixed(0), f.talk, f.news.length].join("|")));
+  if (o.log) ranked.slice(0, 8).forEach((f, i) => console.log("  " + (f.fame < MIN_FAME ? "small " : i ? "next  " : "picked") + " " + f.score.toFixed(1) + " (fame " + f.fame.toFixed(0) + ")  " + f.key + ": " + f.games.length +
     " games from $" + Math.min(...f.games.map(g => g.price)).toFixed(2) + (f.news.length ? "; news: " + f.news.length + " (" + f.news[0] + ")" : "")));
   // FRANCHISE_PICK (a manual run): that franchise instead of the best, when it qualifies ("Resident Evil")
   const want = o.want != null ? o.want : process.env.FRANCHISE_PICK ? words(process.env.FRANCHISE_PICK).trim() : "";
-  const f = want ? ranked.find(x => x.key === want) : ranked[0];
+  // a named one is posted however big it is (the person running it chose it); else the best big one, or none this week
+  const f = want ? ranked.find(x => x.key === want) : ranked.find(x => x.fame >= MIN_FAME);
+  if (!want && !f && o.log) console.log("  no big franchise on sale this week (fame " + MIN_FAME + "+): nothing posted");
   if (want && o.log) console.log("  " + (f ? "chosen: " + want : want + " doesn't qualify on this store"));
   if (!f) return null;
   const name = nameOf(f.key, f.games.map(g => g.title));
