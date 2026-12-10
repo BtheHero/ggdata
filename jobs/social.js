@@ -193,6 +193,13 @@ const NEWS_FEEDS = ["https://feeds.feedburner.com/ign/games-all", "https://www.g
   // leaks and rumours ("a remake leaked", "a reveal soon"), Japanese series, and one more big site
   "https://www.videogameschronicle.com/feed/", "https://insider-gaming.com/feed/", "https://www.gematsu.com/feed", "https://www.gamesradar.com/feeds.xml"];
 const NEWS_FULL = 4;   // sites naming a game (or its series' next game) for the most news credit
+// Reddit (REDDIT_CLIENT_ID: an "installed app"'s client id; skipped without it): the week's top posts of these
+// subreddits, read through Reddit's API with an app-only login (no user). Leaks and rumours often show up there first,
+// and a post's upvotes say how much people care: posts under REDDIT_MIN_SCORE are left out, and a post counts more the
+// more upvotes it has. Each subreddit counts as a site.
+const REDDIT_SUBS = ["GamingLeaksAndRumours", "Games", "xbox", "PS5"];
+const REDDIT_MIN_SCORE = Number(env.REDDIT_MIN_SCORE || 300);
+const REDDIT_UA = "script:gamedealtrack-news:1.0 (by gamedealtrack.com)";
 const NEWS_KEEP_DAYS = 14;
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const unxml = s => String(s).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n))
@@ -213,9 +220,38 @@ async function readNews(plat) {
       }
     } catch (e) { console.log("News feed " + src + ": " + e.message); }
   }));
+  if (env.REDDIT_CLIENT_ID) await readReddit(items, keep).catch(e => console.log("Reddit: " + e.message));
   write(file, { items });
   console.log("News: " + items.length + " headlines from the last " + NEWS_KEEP_DAYS + " days (" + (items.length - before) + " new)");
   return items;
+}
+// Reddit's app-only login for an installed app: its client id and no password, and a device id (one that says "don't
+// track this device" is allowed); the token lasts an hour, longer than a run
+async function readReddit(items, keep) {
+  const auth = "Basic " + Buffer.from(env.REDDIT_CLIENT_ID + ":").toString("base64");
+  const r = await fetch("https://www.reddit.com/api/v1/access_token", { method: "POST", signal: AbortSignal.timeout(10000),
+    headers: { authorization: auth, "user-agent": REDDIT_UA, "content-type": "application/x-www-form-urlencoded" },
+    body: "grant_type=" + encodeURIComponent("https://oauth.reddit.com/grants/installed_client") + "&device_id=DO_NOT_TRACK_THIS_DEVICE" });
+  const tok = r.ok ? await r.json().catch(() => ({})) : {};
+  if (!tok.access_token) throw new Error("no token (HTTP " + r.status + (tok.error ? ", " + tok.error : "") + ")");
+  const byKey = new Map(items.filter(it => it.score).map(it => [it.src + "|" + it.t, it]));
+  let n = 0;
+  for (const sub of REDDIT_SUBS) {
+    try {
+      const res = await fetch("https://oauth.reddit.com/r/" + sub + "/top?t=week&limit=100&raw_json=1", { signal: AbortSignal.timeout(10000),
+        headers: { authorization: "Bearer " + tok.access_token, "user-agent": REDDIT_UA } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      for (const c of ((await res.json()).data || {}).children || []) {
+        const d = c.data || {}, at = (d.created_utc || 0) * 1000, src = "reddit/" + sub;
+        if (!d.title || d.stickied || d.over_18 || at <= keep || (d.score || 0) < REDDIT_MIN_SCORE) continue;
+        const old = byKey.get(src + "|" + d.title);
+        if (old) { old.score = d.score; continue; }   // a post seen before: today's upvotes
+        const it = { src, t: d.title, at: new Date(at).toISOString(), score: d.score };
+        items.push(it); byKey.set(src + "|" + d.title, it); n++;
+      }
+    } catch (e) { console.log("Reddit r/" + sub + ": " + e.message); }
+  }
+  console.log("Reddit: " + n + " new posts with " + REDDIT_MIN_SCORE + "+ upvotes from r/" + REDDIT_SUBS.join(", r/"));
 }
 // titles and headlines alike: lower case, words only; "GTA" is Grand Theft Auto, "KOTOR" Knights of the Old Republic,
 // roman numerals after a word are numbers ("Grand Theft Auto V" = "GTA 5"), Ⅲ is III
@@ -239,13 +275,15 @@ const seriesOf = title => {
 // a deal's news, 0 to 1: headlines naming the game, and (counting 70% as much) headlines about a new game in its series:
 // its name followed by a number or remake/remaster/reboot/sequel/revival/game, or after "next"/"new" ("GTA 6",
 // "KOTOR Remake", "the next Mortal Kombat game"). Each site counts once, its newest headline: 1 in the last 2 days,
-// .5 in the week, .25 before; NEWS_FULL or more make the most. Headlines about PS Plus or Game Pass don't count as
+// .5 in the week, .25 before (a Reddit post more or less by its upvotes); NEWS_FULL or more make the most. Headlines about PS Plus or Game Pass don't count as
 // naming a game that is in one (it's joining the subscription, not news of a sale); for its series they do ("KOTOR
 // Remake leaks, day one on Game Pass").
 function newsScorer(items) {
   const now = Date.now(), heads = items.map(it => {
     const age = (now - Date.parse(it.at)) / 864e5;
-    return { src: it.src, t: it.t, n: words(it.t), w: age <= 2 ? 1 : age <= 7 ? .5 : .25, sub: /ps plus|playstation plus|game pass/i.test(it.t) };
+    // a Reddit post by its upvotes: half a headline at REDDIT_MIN_SCORE, a headline at 10 times that, 1.5 at 100 times
+    const up = it.score ? Math.max(.5, Math.min(1.5, .5 + Math.log10(it.score / REDDIT_MIN_SCORE) / 2)) : 1;
+    return { src: it.src, t: it.t, n: words(it.t), w: up * (age <= 2 ? 1 : age <= 7 ? .5 : .25), sub: /ps plus|playstation plus|game pass/i.test(it.t) };
   });
   const weight = hits => { const m = {}; hits.forEach(h => { m[h.src] = Math.max(m[h.src] || 0, h.w); }); return Object.values(m).reduce((a, b) => a + b, 0); };
   const res = {};

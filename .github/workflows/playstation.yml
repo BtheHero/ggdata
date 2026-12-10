@@ -74,6 +74,7 @@ jobs:
           SOCIAL_WEIGHTS: ${{ vars.SOCIAL_WEIGHTS }}
           SOCIAL_TREND_MIN_PCT: ${{ vars.SOCIAL_TREND_MIN_PCT }}
           SOCIAL_SPORTS_WEEKLY: ${{ vars.SOCIAL_SPORTS_WEEKLY }}
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
         run: node jobs/social.js deals ps
       - name: The queued deals' pictures (poster, price and discount, for Instagram and Pinterest)
         if: ${{ !cancelled() && inputs.scheduled }}
