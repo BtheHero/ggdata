@@ -92,7 +92,9 @@ function pick(plat, opts) {
     const games = Object.values(G).filter(x => !x.multi);
     if (games.length < MIN_GAMES || games.filter(x => x.mc || x.rank <= N * .1).length < MIN_KNOWN) continue;
     const last = posted[plat + ":" + s];
-    if (last && o.now - Date.parse(last) < COOLDOWN_DAYS * 864e5) { if (o.log) console.log("  (" + s + ": posted " + last.slice(0, 10) + ")"); continue; }
+    // a manual run that names it and forces it (SOCIAL_FORCE=1, e.g. to post it again where it failed) skips the wait
+    const forced = process.env.SOCIAL_FORCE === "1" && process.env.FRANCHISE_PICK && words(process.env.FRANCHISE_PICK).trim() === s;
+    if (last && !forced && o.now - Date.parse(last) < COOLDOWN_DAYS * 864e5) { if (o.log) console.log("  (" + s + ": posted " + last.slice(0, 10) + ")"); continue; }
     const ranks = games.map(x => x.rank).sort((a, b) => a - b);
     const pop = clamp01((popf(ranks[0]) + popf(ranks[1])) / 2 + games.filter(x => x.chart).length * .15);
     const mcs = games.map(x => x.mc).filter(Boolean), avgmc = mcs.length ? mcs.reduce((a, b) => a + b, 0) / mcs.length : 0;
