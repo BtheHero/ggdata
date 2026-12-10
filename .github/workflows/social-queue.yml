@@ -3,7 +3,7 @@
 # Started every hour at :40 by the Cloudflare Worker in trigger/ (plan.json's repeat list): GitHub's own hourly schedule
 # ran it 2-3 times a day, so posts went out in bursts. The schedule below is only a backup in case the Worker stops; an
 # extra run posts nothing early (SOCIAL_MIN_GAP), and runs wait for each other.
-# Settings (repository variables, optional): SOCIAL_HOURS (UTC, default 13-3), SOCIAL_DAILY (deals a day per store, default 2), SOCIAL_MIN_GAP (minutes).
+# Settings (repository variables, optional): SOCIAL_HOURS (UTC, default 13-3), SOCIAL_DAILY (deals a day per store, default 3), SOCIAL_MIN_GAP (minutes).
 name: Social queue
 on:
   schedule:

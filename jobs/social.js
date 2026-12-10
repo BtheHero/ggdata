@@ -1,8 +1,9 @@
 // Posts deals to social media: Bluesky, Facebook, Instagram, Pinterest and X (Twitter).
 //
 //   node jobs/social.js deals xbox|ps   after each store run: the big deals on well-known, well-reviewed games (a deep
-//                                       discount, a high Metascore, many store ratings), each game once every REPOST_DAYS;
-//                                       SOCIAL_DAILY deals a day per store (default 2), spread through the day
+//                                       discount, a high Metascore, many store ratings) and on games in the store's charts
+//                                       or the game news (dealPosts), each game once every REPOST_DAYS;
+//                                       SOCIAL_DAILY deals a day per store (default 3), spread through the day
 //   node jobs/social.js weekly          once a week: the week's 5 best deals on Xbox and on PlayStation (data/weekly/…)
 //   node jobs/social.js next            every hour: posts the next waiting post, if the last one is far enough behind
 //
@@ -37,7 +38,7 @@ const GRAPH = "https://graph.facebook.com/" + (env.FB_GRAPH_VERSION || "v23.0");
 const MIN_PCT = Number(env.SOCIAL_MIN_PCT || 75);       // a deal is posted with at least this discount…
 const MIN_MC = Number(env.SOCIAL_MIN_METASCORE || 83);  // …a Metascore of at least this…
 const MIN_RATINGS = Number(env.SOCIAL_MIN_RATINGS || 2000);   // …and at least this many ratings in the store
-const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 2));   // deals posted a day on each store (Xbox, PlayStation)
+const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 3));   // deals posted a day on each store (Xbox, PlayStation)
 const REPOST_DAYS = 15;   // a game is posted at most once every 15 days on each store
 const MAX_AGE_YEARS = 10; // games released longer ago than this aren't posted: old catalog titles draw little interest…
 const POPULAR_MAX_AGE_YEARS = 15, POPULAR_RATINGS = 10000;   // …unless they're popular: this many store ratings, up to this old
@@ -151,7 +152,7 @@ const gameKey = t => String(t).toLowerCase().replace(/[™®©]/g, "").replace(/
 // Jedi: Survivor Xbox One"), 2 a bigger or special edition ("Ultimate Edition", "Deluxe + Vergil", an upgrade or bundle)
 const editionRank = t => /\b(edition|bundle|deluxe|ultimate|premium|gold|complete|definitive|goty|game of the year|upgrade|season pass)\b|\+/i.test(t) ? 2
   : /\b(xbox one|ps4)\b/i.test(t) && !/series x|ps5/i.test(t) ? 1 : 0;
-const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
+const ADDON_TITLE = /\b(season pass|character pass|car pass|dlc|expansion|soundtrack|costume|pack|content|membership|treasure map|add-?ons?|upgrade|points|coins|currency|v-bucks|crowns|shark card)\b/i;
 // a deal's text: "Halo: Reach is $9.99 on Xbox (75% off). Deal ends Dec 3." (the link follows it in the post)
 const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(price, cur) + " on " + PLAT[plat].name + " (" + pct + "% off)." +
   (ends && Date.parse(ends) ? " Deal ends " + new Date(ends).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "." : "");
@@ -162,15 +163,181 @@ function dealPost(plat, g) {
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, ends: g.saleEnds || "",
     deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "" } };   // for its pictures (jobs/social-card.js deals)
 }
-// a deal's place in line: its Metascore, discount and popularity (store ratings, on a log scale: 2,000 counts 0,
-// 200,000 or more counts fully), each from 0 to 1, weighted. Metascore alone put a sale's dozens of 90+ games ahead of
-// well-known games a little lower, and those never got a slot before the sale ended.
+// ---------- trending: the store's charts, rising games and the news ----------
+// A deal's place in line mixes how good and well known the game is with what people are buying and talking about now:
+// its Metascore, discount and store ratings (log scale), its place in the store's charts (more when it's climbing them
+// than when it has sat there for months), and game news (headlines naming it, or a new game in its series).
+// SOCIAL_WEIGHTS: the five weights in percent, in that order.
+const WEIGHTS = (() => {
+  const w = String(env.SOCIAL_WEIGHTS || "25,20,15,20,20").split(",").map(Number);
+  return w.length === 5 && w.every(x => x >= 0) ? w.map(x => x / 100) : [.25, .2, .15, .2, .2];
+})();
+// a game in the charts or the news is posted from a smaller discount than the usual MIN_PCT
+const TREND_MIN_PCT = Number(env.SOCIAL_TREND_MIN_PCT || 40);
+// the store's lists in <plat>_home.json that count as its charts, and how much each counts
+const CHARTS = { bestselling: 1, popular: 1, played: .8, trendsale: .8, newrel: .4, wished: .4 };
+const CHART_DEPTH = 15, CHART_KEEP_H = 72;
+// the sports games that come out every year: they top the charts all year round, so they'd take most days' posts. At most
+// SPORTS_WEEKLY of them a week on each store, only at their lowest price yet or SPORTS_MIN_PCT off, and no neutral Metascore
+// (they rarely have one) to carry them
+const SPORTS = /\b(madden nfl|ea sports fc|fifa \d|college football \d|nba 2k|mlb the show|wwe 2k|nhl \d|ufc \d|pga tour 2k|f1 ?\d\d|nascar|top spin 2k|tiger woods)/i;
+const SPORTS_WEEKLY = Number(env.SOCIAL_SPORTS_WEEKLY || 1), SPORTS_MIN_PCT = 60;
+// game news: the feeds the site's headlines page reads (gtracker lib/news.js, English). Each store run adds what it
+// reads to data/social/<plat>-news.json and keeps NEWS_KEEP_DAYS of it: a feed holds only its last few days, and talk
+// of a coming game (a remake leaked, a sequel rumoured) should still lift the series' older games when they go on sale
+// a week later
+const NEWS_FEEDS = ["https://feeds.feedburner.com/ign/games-all", "https://www.gamespot.com/feeds/game-news", "https://www.eurogamer.net/feed",
+  "https://www.polygon.com/rss/index.xml", "https://news.xbox.com/en-us/feed/", "https://www.purexbox.com/feeds/latest",
+  "https://www.windowscentral.com/feeds/tag/xbox", "https://blog.playstation.com/feed/", "https://www.pushsquare.com/feeds/latest",
+  "https://www.playstationlifestyle.net/feed/",
+  // leaks and rumours ("a remake leaked", "a reveal soon"), Japanese series, and one more big site
+  "https://www.videogameschronicle.com/feed/", "https://insider-gaming.com/feed/", "https://www.gematsu.com/feed", "https://www.gamesradar.com/feeds.xml"];
+const NEWS_FULL = 4;   // sites naming a game (or its series' next game) for the most news credit
+// Reddit (REDDIT_CLIENT_ID: an "installed app"'s client id; skipped without it): the week's top posts of these
+// subreddits, read through Reddit's API with an app-only login (no user). Leaks and rumours often show up there first,
+// and a post's upvotes say how much people care: posts under REDDIT_MIN_SCORE are left out, and a post counts more the
+// more upvotes it has. Each subreddit counts as a site.
+const REDDIT_SUBS = ["GamingLeaksAndRumours", "Games", "xbox", "PS5"];
+const REDDIT_MIN_SCORE = Number(env.REDDIT_MIN_SCORE || 300);
+const REDDIT_UA = "script:gamedealtrack-news:1.0 (by gamedealtrack.com)";
+const NEWS_KEEP_DAYS = 14;
 const clamp01 = x => Math.max(0, Math.min(1, x));
-const rank = g => {
-  const pct = (1 - g.price / g.msrp) * 100;
-  return .45 * clamp01((g.rev.mc - 80) / 15) + .25 * clamp01((pct - 50) / 45) + .3 * clamp01((Math.log10(g.rev.rc || 1) - Math.log10(2000)) / 2);
+const unxml = s => String(s).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n))
+  .replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16))).replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
+async function readNews(plat) {
+  const file = "social/" + plat + "-news.json", keep = Date.now() - NEWS_KEEP_DAYS * 864e5;
+  const items = (read(file, { items: [] }).items || []).filter(it => Date.parse(it.at) > keep);
+  const seen = new Set(items.map(it => it.t)), before = items.length;
+  await Promise.all(NEWS_FEEDS.map(async u => {
+    const src = new URL(u).hostname.replace(/^(www|feeds|blog|news)\./, "");
+    try {
+      const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; GameDealTrack)" }, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      for (const it of (await r.text()).match(/<(item|entry)\b[\s\S]*?<\/(item|entry)>/g) || []) {
+        const t = unxml((it.match(/<title[^>]*>([\s\S]*?)<\/title>/) || [])[1] || ""), d = Date.parse(unxml((it.match(/<(pubDate|published|updated|dc:date)>([\s\S]*?)<\//) || [])[2] || ""));
+        if (t && d > keep && !seen.has(t)) { seen.add(t); items.push({ src, t, at: new Date(d).toISOString() }); }
+      }
+    } catch (e) { console.log("News feed " + src + ": " + e.message); }
+  }));
+  if (env.REDDIT_CLIENT_ID) await readReddit(items, keep).catch(e => console.log("Reddit: " + e.message));
+  write(file, { items });
+  console.log("News: " + items.length + " headlines from the last " + NEWS_KEEP_DAYS + " days (" + (items.length - before) + " new)");
+  return items;
+}
+// Reddit's app-only login for an installed app: its client id and no password, and a device id (one that says "don't
+// track this device" is allowed); the token lasts an hour, longer than a run
+async function readReddit(items, keep) {
+  const auth = "Basic " + Buffer.from(env.REDDIT_CLIENT_ID + ":").toString("base64");
+  const r = await fetch("https://www.reddit.com/api/v1/access_token", { method: "POST", signal: AbortSignal.timeout(10000),
+    headers: { authorization: auth, "user-agent": REDDIT_UA, "content-type": "application/x-www-form-urlencoded" },
+    body: "grant_type=" + encodeURIComponent("https://oauth.reddit.com/grants/installed_client") + "&device_id=DO_NOT_TRACK_THIS_DEVICE" });
+  const tok = r.ok ? await r.json().catch(() => ({})) : {};
+  if (!tok.access_token) throw new Error("no token (HTTP " + r.status + (tok.error ? ", " + tok.error : "") + ")");
+  const byKey = new Map(items.filter(it => it.score).map(it => [it.src + "|" + it.t, it]));
+  let n = 0;
+  for (const sub of REDDIT_SUBS) {
+    try {
+      const res = await fetch("https://oauth.reddit.com/r/" + sub + "/top?t=week&limit=100&raw_json=1", { signal: AbortSignal.timeout(10000),
+        headers: { authorization: "Bearer " + tok.access_token, "user-agent": REDDIT_UA } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      for (const c of ((await res.json()).data || {}).children || []) {
+        const d = c.data || {}, at = (d.created_utc || 0) * 1000, src = "reddit/" + sub;
+        if (!d.title || d.stickied || d.over_18 || at <= keep || (d.score || 0) < REDDIT_MIN_SCORE) continue;
+        const old = byKey.get(src + "|" + d.title);
+        if (old) { old.score = d.score; continue; }   // a post seen before: today's upvotes
+        const it = { src, t: d.title, at: new Date(at).toISOString(), score: d.score };
+        items.push(it); byKey.set(src + "|" + d.title, it); n++;
+      }
+    } catch (e) { console.log("Reddit r/" + sub + ": " + e.message); }
+  }
+  console.log("Reddit: " + n + " new posts with " + REDDIT_MIN_SCORE + "+ upvotes from r/" + REDDIT_SUBS.join(", r/"));
+}
+// titles and headlines alike: lower case, words only; "GTA" is Grand Theft Auto, "KOTOR" Knights of the Old Republic,
+// roman numerals after a word are numbers ("Grand Theft Auto V" = "GTA 5"), Ⅲ is III
+const ROMAN = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 }, UNIROMAN = "ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ";
+const words = s => " " + String(s).replace(/[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/g, c => " " + ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][UNIROMAN.indexOf(c)]).toLowerCase()
+  .replace(/[’']s\b/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\bgta\b/g, "grand theft auto").replace(/\bkotor\b/g, "knights of the old republic")
+  .replace(/(\w) (ii|iii|iv|v|vi|vii|viii|ix|x)\b/g, (m, a, r) => a + " " + ROMAN[r]).replace(/\s+/g, " ").trim() + " ";
+const EDITION_WORDS = /\b(standard|deluxe|ultimate|premium|gold|complete|definitive|digital|special|game of the year|goty|enhanced|anniversary|cross-gen|legendary|director'?s cut|remastered)\b( edition| bundle)?|\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b|\b(for )?(xbox series x\|s|xbox series x|xbox one|ps4|ps5)( version)?\b/gi;
+const newsTitle = t => words(String(t).replace(/[™®©]/g, "").replace(EDITION_WORDS, " ").replace(/[:–—-]/g, " ")).trim();
+// brands too wide to stand for one series ("Star Wars: Knights of the Old Republic" is the Knights of the Old Republic
+// series), and one-word series names that are ordinary words in headlines
+const BRANDS = new Set(["star wars", "marvel", "lego", "disney", "tom clancy", "warhammer", "warhammer 40 000", "ea sports", "dc", "sonic", "nickelodeon"]);
+const NOT_SERIES = new Set(["blood", "season", "chapter", "part", "episode", "life", "world", "control", "inside", "origins", "legends", "survivor", "portal", "game"]);
+const seriesOf = title => {
+  const parts = String(title).replace(/[™®©]/g, "").replace(EDITION_WORDS, " ").split(/:| - | – | — /).map(p => words(p).trim()).filter(Boolean);
+  let s = parts[0] || "";
+  if (BRANDS.has(s) && parts[1]) s = parts[1];
+  s = s.replace(/ \d+( .*)?$/, "").replace(/^the /, "");
+  return s && !BRANDS.has(s) && !NOT_SERIES.has(s) && (s.includes(" ") || s.length >= 4) ? s : "";
 };
-function dealPosts(plat) {
+// a deal's news, 0 to 1: headlines naming the game, and (counting 70% as much) headlines about a new game in its series:
+// its name followed by a number or remake/remaster/reboot/sequel/revival/game, or after "next"/"new" ("GTA 6",
+// "KOTOR Remake", "the next Mortal Kombat game"). Each site counts once, its newest headline: 1 in the last 2 days,
+// .5 in the week, .25 before (a Reddit post more or less by its upvotes); NEWS_FULL or more make the most. Headlines about PS Plus or Game Pass don't count as
+// naming a game that is in one (it's joining the subscription, not news of a sale); for its series they do ("KOTOR
+// Remake leaks, day one on Game Pass").
+function newsScorer(items) {
+  const now = Date.now(), heads = items.map(it => {
+    const age = (now - Date.parse(it.at)) / 864e5;
+    // a Reddit post by its upvotes: half a headline at REDDIT_MIN_SCORE, a headline at 10 times that, 1.5 at 100 times
+    const up = it.score ? Math.max(.5, Math.min(1.5, .5 + Math.log10(it.score / REDDIT_MIN_SCORE) / 2)) : 1;
+    return { src: it.src, t: it.t, n: words(it.t), w: up * (age <= 2 ? 1 : age <= 7 ? .5 : .25), sub: /ps plus|playstation plus|game pass/i.test(it.t) };
+  });
+  const weight = hits => { const m = {}; hits.forEach(h => { m[h.src] = Math.max(m[h.src] || 0, h.w); }); return Object.values(m).reduce((a, b) => a + b, 0); };
+  const res = {};
+  return (title, subbed) => {
+    const full = newsTitle(title), series = seriesOf(title), k = full + "|" + series + "|" + (subbed ? 1 : 0);
+    if (k in res) return res[k];
+    const named = full.includes(" ") || full.length >= 6 ? heads.filter(h => !(h.sub && subbed) && h.n.includes(" " + full + " ")) : [];
+    const re = series && new RegExp(" (" + series + " (\\d+|remake|remaster|remastered|reboot|sequel|revival|game)|(next|new) " + series + ") ");
+    // (a headline can be both: "Star Wars: Knights of the Old Republic Remake" names the 2003 game and its remake; it
+    // counts once, as naming the game, and still marks the series as in the news)
+    // (the game's own number is the game, not a new one: "Cyberpunk 2077", "GTA 5")
+    const own = series && (full.match(new RegExp("\\b" + series + " (\\d+)\\b")) || [])[1];
+    const others = n => own ? n.split(" " + series + " " + own + " ").join(" ") : n;
+    const newEntry = re ? heads.filter(h => re.test(others(h.n))) : [], fran = newEntry.filter(h => !named.includes(h));
+    return res[k] = { score: clamp01(clamp01(weight(named) / NEWS_FULL) + .7 * clamp01(weight(fran) / NEWS_FULL)), named: named.map(h => h.t),
+      series: newEntry.length ? series : "", fran: newEntry.map(h => h.t) };
+  };
+}
+// the store's charts now and about a day ago. Each run saves every chart's order (data/social/<plat>-charts.json, the
+// last CHART_KEEP_H hours); a game's chart score is mostly how far it climbed since the snapshot nearest a day old (a
+// game new to a chart climbed from just below it), a little its place. Until there is a snapshot that old, only its place counts.
+function chartScorer(plat) {
+  const home = (load(plat + "_home.json") || {}).sections || {}, now = Date.now();
+  const snap = { at: new Date(now).toISOString(), charts: {} };
+  for (const c of Object.keys(CHARTS)) snap.charts[c] = (home[c] || []).slice(0, CHART_DEPTH).map(e => newsTitle(e.title));
+  const file = "social/" + plat + "-charts.json";
+  const snaps = (read(file, { snaps: [] }).snaps || []).filter(s => now - Date.parse(s.at) < CHART_KEEP_H * 3600e3);
+  const old = snaps.filter(s => now - Date.parse(s.at) >= 18 * 3600e3)
+    .sort((a, b) => Math.abs(now - Date.parse(a.at) - 864e5) - Math.abs(now - Date.parse(b.at) - 864e5))[0];
+  snaps.push(snap);
+  write(file, { snaps });
+  console.log("Charts: " + Object.keys(CHARTS).map(c => c + " " + snap.charts[c].length).join(", ") +
+              (old ? "; climbing since " + old.at.slice(0, 16) : "; no snapshot a day old yet (places only)"));
+  const mc = {};
+  for (const c of Object.keys(CHARTS)) (home[c] || []).forEach(e => { if (e.mc) mc[newsTitle(e.title)] = e.mc; });
+  return {
+    mc: k => mc[k] || 0,
+    score: k => {
+      let place = 0, climb = 0;
+      const lists = [];
+      for (const [c, w] of Object.entries(CHARTS)) {
+        const i = snap.charts[c].indexOf(k);
+        if (i < 0) continue;
+        place += w * (1 - i / CHART_DEPTH);
+        let up = 0;
+        if (old && old.charts[c]) { const j = old.charts[c].indexOf(k); up = clamp01(((j < 0 ? CHART_DEPTH + 3 : j) - i) / 10); }
+        climb += w * up;
+        lists.push(c + " #" + (i + 1) + (up > 0 ? " ↑" : ""));
+      }
+      return { score: old ? clamp01(.35 * place / 2.5 + .65 * climb / 1.5) : clamp01(place / 2.5), lists };
+    }
+  };
+}
+async function dealPosts(plat) {
   // the queue holds at most a day's posts per store: the room left is what this run picks (a game it doesn't pick
   // isn't remembered, so a later run can still post it)
   const sent = read("social/sent.json", { sent: {} }).sent || {};
@@ -179,10 +346,13 @@ function dealPosts(plat) {
   console.log("Social " + plat + ": " + waiting + " waiting in the queue, room for " + room + " (" + DAILY + " a day)");
   const posted = read("social/" + plat + "-posted.json", {});
   const cutoff = new Date(Date.now() - REPOST_DAYS * 864e5).toISOString().slice(0, 10);
+  const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const sportsThisWeek = Object.keys(posted).filter(k => k.startsWith("sport:") && posted[k] > weekAgo).length;
   const yearsAgo = n => { const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - n); return d.getTime(); };
   const oldestT = yearsAgo(MAX_AGE_YEARS), oldestPopularT = yearsAgo(POPULAR_MAX_AGE_YEARS);
   const recent = new Date(); recent.setUTCFullYear(recent.getUTCFullYear() - TOP_MAX_AGE_YEARS); const recentT = recent.getTime();
   const top = weekTop(plat), topIds = new Set(top.map(g => String(g.id))), topKeys = new Set(top.map(g => gameKey(g.title)));
+  const charts = chartScorer(plat), news = newsScorer(await readNews(plat));
   const sales = read(plat + "_sales.json", { games: [] }).games || [];
   // a game's editions on sale, with their release dates: a later edition ("Fallout 4: Game of the Year Edition", 2017)
   // has its own store date, younger than the game (2015)
@@ -191,6 +361,7 @@ function dealPosts(plat) {
     if (k && t && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) (relsOf[k] = relsOf[k] || []).push(t); });
   // the earliest edition within 5 years of this one: a remake of the same name ("Dead Space", 2023 and 2008) is its own game
   const firstRel = (k, t) => (relsOf[k] || []).reduce((m, x) => x < m && t - x < 5 * 365.25 * 864e5 ? x : m, t);
+  const [wMc, wPct, wPop, wChart, wNews] = WEIGHTS;
   const games = sales.filter(g => {
     const price = Number(g.price) || 0, msrp = Number(g.msrp) || 0;
     if (!g.productId || !g.title || !(price > 0) || !(msrp > price) || ADDON_TITLE.test(g.title)) return false;
@@ -198,29 +369,60 @@ function dealPosts(plat) {
     if (g.saleEnds && Date.parse(g.saleEnds) <= Date.now() + 6 * 3600e3) return false;   // not one about to end
     if ((posted[g.productId] || "") > cutoff || (posted["t:" + gameKey(g.title)] || "") > cutoff) return false;
     const pct = (1 - price / msrp) * 100;
-    if (pct < Math.min(MIN_PCT, TOP_MIN_PCT)) return false;
+    if (pct < Math.min(MIN_PCT, TOP_MIN_PCT, TREND_MIN_PCT)) return false;
+    g.sport = SPORTS.test(g.title);
+    if (g.sport && (sportsThisWeek >= SPORTS_WEEKLY || !(g.atLow || pct >= SPORTS_MIN_PCT))) return false;
     g.rev = reviewsOf(plat, g.productId);
+    const k = newsTitle(g.title);
+    if (!g.rev.mc) g.rev.mc = charts.mc(k);
     const own = Date.parse(g.released || g.releaseDate);   // the store's date, when the game page has none
     if (!g.rev.rel && own && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) g.rev.rel = own;
     if (g.rev.rel) g.rev.rel = firstRel(gameKey(g.title), g.rev.rel);
-    // an unknown release date doesn't rule a game out
-    if (g.rev.rel && g.rev.rel < (g.rev.rc >= POPULAR_RATINGS ? oldestPopularT : oldestT)) return false;
-    // below the usual discount: only a game in the week's top 5 released in the last 2 years (a known date)
-    if (pct < MIN_PCT && !(g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title))))) return false;
-    return g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS;
-  }).sort((a, b) => rank(b) - rank(a) || b.rev.mc - a.rev.mc);
+    g.chart = charts.score(k);
+    g.news = news(g.title, (g.subs || []).length > 0 || (g.tiers || []).length > 0);
+    // an unknown release date doesn't rule a game out, nor does its age when a new game in its series is in the news (a
+    // remake of a 2003 game makes the 2003 game worth a look again)
+    if (g.rev.rel && !g.news.series && g.rev.rel < (g.rev.rc >= POPULAR_RATINGS ? oldestPopularT : oldestT)) return false;
+    const age = g.rev.rel ? (Date.now() - g.rev.rel) / (365.25 * 864e5) : 0;
+    // the usual rule: a big discount on a well-reviewed, well-known game; a smaller one for a recent game in the week's top 5
+    const big = g.rev.mc >= MIN_MC && g.rev.rc >= MIN_RATINGS &&
+      (pct >= MIN_PCT || (pct >= TOP_MIN_PCT && g.rev.rel >= recentT && (topIds.has(String(g.productId)) || topKeys.has(gameKey(g.title)))));
+    // or one people are buying or talking about now: in the charts or the news, a fair discount, reviewed well or not at
+    // all yet, and known (ratings) or recent
+    const trending = (g.chart.score > 0 || g.news.score > 0) && pct >= TREND_MIN_PCT && (g.rev.mc >= 75 || !g.rev.mc) &&
+      (g.rev.rc >= 500 || age <= TOP_MAX_AGE_YEARS);
+    if (!big && !trending) return false;
+    g.why = big ? (trending ? "both" : "big deal") : "trending";
+    const mcPart = g.rev.mc ? clamp01((g.rev.mc - 75) / 20) : g.sport ? 0 : .45;
+    g.score = wMc * mcPart + wPct * clamp01((pct - 40) / 55) + wPop * clamp01((Math.log10(g.rev.rc || 1) - Math.log10(500)) / 2.6) +
+      wChart * g.chart.score + wNews * g.news.score;
+    return true;
+  }).sort((a, b) => b.score - a.score || b.rev.mc - a.rev.mc);
   // one edition per game, in the order of its best edition, posting the normal edition when it's on sale and passes
   // (else the cheapest other one): people look for "Red Dead Redemption 2", not its Ultimate Edition
   const byKey = new Map();
   games.forEach(g => { const k = gameKey(g.title); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(g); });
   const picked = [];
+  let sports = sportsThisWeek;
   for (const eds of byKey.values()) {
     if (picked.length >= room) break;
-    picked.push(eds.slice().sort((a, b) => editionRank(a.title) - editionRank(b.title) || a.msrp - b.msrp)[0]);
+    if (eds[0].sport && sports >= SPORTS_WEEKLY) continue;
+    if (eds[0].sport) sports++;
+    picked.push(Object.assign(eds.slice().sort((a, b) => editionRank(a.title) - editionRank(b.title) || a.msrp - b.msrp)[0], { pickedBy: eds[0] }));
   }
+  // why each game would be picked (the first few after them too): a dry run shows the order without posting
+  const line = (g, mark) => console.log(mark + " " + g.score.toFixed(3) + "  " + g.title + "  " + pctOff({ price: +g.price, msrp: +g.msrp }) + "% off" +
+    "  MC " + (g.rev.mc || "?") + ", " + (g.rev.rc || 0) + " ratings, " + g.why + (g.sport ? ", sports" : "") +
+    (g.chart.lists.length ? "; charts: " + g.chart.lists.join(", ") : "") +
+    (g.news.named.length ? "; news: " + g.news.named.length + " (" + g.news.named[0] + ")" : "") +
+    (g.news.series ? "; " + g.news.series + " series: " + g.news.fran.length + " (" + g.news.fran[0] + ")" : ""));
+  const shown = new Set(picked.map(g => g.pickedBy));
+  picked.forEach(g => line(g.pickedBy, "  picked"));
+  [...byKey.values()].map(e => e[0]).filter(g => !shown.has(g)).slice(0, 8).forEach(g => line(g, "  next  "));
   return {
     posts: picked.map(g => dealPost(plat, g)),
-    remember: keys => { picked.filter(g => keys.includes(g.productId)).forEach(g => { posted[g.productId] = posted["t:" + gameKey(g.title)] = today(); });
+    remember: keys => { picked.filter(g => keys.includes(g.productId)).forEach(g => { posted[g.productId] = posted["t:" + gameKey(g.title)] = today();
+        if (g.pickedBy.sport) posted["sport:" + g.productId] = today(); });
       Object.keys(posted).forEach(k => { if (posted[k] < cutoff) delete posted[k]; });
       write("social/" + plat + "-posted.json", posted); }
   };
@@ -456,8 +658,8 @@ async function resendPost(nets) {
 // (each file written by its own job only), and `node jobs/social.js next` (.github/workflows/social-queue.yml, every hour)
 // posts the next one when its time has come. What it sent is in data/social/sent.json (its own file).
 //   SOCIAL_HOURS     the hours (UTC) posts go out, "13-3": 13:00 to 2:59 UTC = 8 AM to 10 PM Eastern
-//   SOCIAL_DAILY     deals a day on each store (default 2). The day's posting hours are cut into that many slots per
-//                    store (2 stores x 2 = 4: 13:00, 16:30, 20:00, 23:30 UTC), one deal each, the stores taking turns;
+//   SOCIAL_DAILY     deals a day on each store (default 3). The day's posting hours are cut into that many slots per
+//                    store (2 stores x 3 = 6: 13:00, 15:20, 17:40, 20:00, 22:20, 0:40 UTC), one deal each, the stores taking turns;
 //                    a slot missed (nothing waiting yet) is caught up later, at least SOCIAL_MIN_GAP minutes after the last
 //   SOCIAL_MIN_GAP   minutes at least between two posts (default 100)
 //   SOCIAL_KEEP_HOURS  a post still waiting after this many hours is dropped (default 36): the deal is old news by then
@@ -548,7 +750,7 @@ async function next(nets) {
                 "; IG_USER_ID: " + (!env.IG_USER_ID ? "not set" : /^\d+$/.test(env.IG_USER_ID) ? "a number (good)" : "not a number"));
   if (mode === "next") return next(nets);
   if (mode === "resend") return resendPost(nets);
-  const job = mode === "weekly" ? weeklyPosts() : dealPosts(plat);
+  const job = mode === "weekly" ? weeklyPosts() : await dealPosts(plat);
   // SOCIAL_NOW=1 (a manual run): post right away instead of queueing
   const now = env.SOCIAL_NOW === "1";
   console.log("Social " + mode + (plat ? " " + plat : "") + ": " + job.posts.length + " to " + (now ? "post" : "queue") +
