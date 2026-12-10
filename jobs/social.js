@@ -189,7 +189,10 @@ const SPORTS_WEEKLY = Number(env.SOCIAL_SPORTS_WEEKLY || 1), SPORTS_MIN_PCT = 60
 const NEWS_FEEDS = ["https://feeds.feedburner.com/ign/games-all", "https://www.gamespot.com/feeds/game-news", "https://www.eurogamer.net/feed",
   "https://www.polygon.com/rss/index.xml", "https://news.xbox.com/en-us/feed/", "https://www.purexbox.com/feeds/latest",
   "https://www.windowscentral.com/feeds/tag/xbox", "https://blog.playstation.com/feed/", "https://www.pushsquare.com/feeds/latest",
-  "https://www.playstationlifestyle.net/feed/"];
+  "https://www.playstationlifestyle.net/feed/",
+  // leaks and rumours ("a remake leaked", "a reveal soon"), Japanese series, and one more big site
+  "https://www.videogameschronicle.com/feed/", "https://insider-gaming.com/feed/", "https://www.gematsu.com/feed", "https://www.gamesradar.com/feeds.xml"];
+const NEWS_FULL = 4;   // sites naming a game (or its series' next game) for the most news credit
 const NEWS_KEEP_DAYS = 14;
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const unxml = s => String(s).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(n))
@@ -236,8 +239,9 @@ const seriesOf = title => {
 // a deal's news, 0 to 1: headlines naming the game, and (counting 70% as much) headlines about a new game in its series:
 // its name followed by a number or remake/remaster/reboot/sequel/revival/game, or after "next"/"new" ("GTA 6",
 // "KOTOR Remake", "the next Mortal Kombat game"). Each site counts once, its newest headline: 1 in the last 2 days,
-// .5 in the week, .25 before; 3 or more make the most. Headlines about PS Plus or Game Pass don't count for a game in
-// one (it's joining the subscription, not news of a sale), nor for its series.
+// .5 in the week, .25 before; NEWS_FULL or more make the most. Headlines about PS Plus or Game Pass don't count as
+// naming a game that is in one (it's joining the subscription, not news of a sale); for its series they do ("KOTOR
+// Remake leaks, day one on Game Pass").
 function newsScorer(items) {
   const now = Date.now(), heads = items.map(it => {
     const age = (now - Date.parse(it.at)) / 864e5;
@@ -255,8 +259,8 @@ function newsScorer(items) {
     // (the game's own number is the game, not a new one: "Cyberpunk 2077", "GTA 5")
     const own = series && (full.match(new RegExp("\\b" + series + " (\\d+)\\b")) || [])[1];
     const others = n => own ? n.split(" " + series + " " + own + " ").join(" ") : n;
-    const newEntry = re ? heads.filter(h => !h.sub && re.test(others(h.n))) : [], fran = newEntry.filter(h => !named.includes(h));
-    return res[k] = { score: clamp01(clamp01(weight(named) / 3) + .7 * clamp01(weight(fran) / 3)), named: named.map(h => h.t),
+    const newEntry = re ? heads.filter(h => re.test(others(h.n))) : [], fran = newEntry.filter(h => !named.includes(h));
+    return res[k] = { score: clamp01(clamp01(weight(named) / NEWS_FULL) + .7 * clamp01(weight(fran) / NEWS_FULL)), named: named.map(h => h.t),
       series: newEntry.length ? series : "", fran: newEntry.map(h => h.t) };
   };
 }
