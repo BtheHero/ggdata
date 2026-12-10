@@ -244,11 +244,11 @@ async function main() {
   }
   // keep the last 8 weeks (each: the list's 3 pictures and up to 5 games')
   const files = fs.readdirSync(out).sort();
-  ["xbox", "ps"].forEach(p => files.filter(f => f.startsWith(p + "-") && !f.includes("-deal-")).reverse().slice(8 * 8).forEach(f => fs.unlinkSync(path.join(out, f))));
+  ["xbox", "ps"].forEach(p => files.filter(f => f.startsWith(p + "-") && !f.includes("-deal-") && !f.includes("-fr-")).reverse().slice(8 * 8).forEach(f => fs.unlinkSync(path.join(out, f))));
   await b.close();
 }
 if (require.main === module) {
   const [mode, plat] = process.argv.slice(2);
   (mode === "deals" ? dealCards(plat === "ps" || plat === "resend" ? plat : "xbox") : main()).catch(e => { console.error("Social cards failed: " + e.message); process.exit(0); });
 }
-module.exports = { topFive };
+module.exports = { topFive, PLAT, LOGO, SITE, esc, money, fullImg, browser };

@@ -5,12 +5,14 @@
 //                                       or the game news (dealPosts), each game once every REPOST_DAYS;
 //                                       SOCIAL_DAILY deals a day per store (default 3), spread through the day
 //   node jobs/social.js weekly          once a week: the week's 5 best deals on Xbox and on PlayStation (data/weekly/…)
+//   node jobs/social.js franchise       once a week: the week's franchise sale on each store ("The Resident Evil franchise
+//                                       is on sale on Xbox: 6 games from $7.99"; jobs/franchise.js, after jobs/franchise-card.js)
 //   node jobs/social.js next            every hour: posts the next waiting post, if the last one is far enough behind
 //
-// The first two don't post: they queue (see "the queue" below), so posts go out one at a time through the day instead
+// The first three don't post: they queue (see "the queue" below), so posts go out one at a time through the day instead
 // of several back to back. SOCIAL_NOW=1 posts right away instead (the weekly roundup's manual runs).
 //
-// What was posted is kept in data/social/<xbox|ps|weekly>-posted.json (uploaded with the other files), so a deal isn't
+// What was posted is kept in data/social/<xbox|ps|weekly|franchise>-posted.json (uploaded with the other files), so a deal isn't
 // posted again on the next run. One file per job, so the Xbox and PlayStation runs can't overwrite each other's.
 //
 // Each network posts only when its secrets are set; the others are skipped. SOCIAL_DRY_RUN=1 prints the posts and sends
@@ -23,6 +25,7 @@
 //   X          BUFFER_API_KEY, BUFFER_X_CHANNEL_ID (through Buffer), or else X's own API: X_API_KEY, X_API_SECRET,
 //              X_ACCESS_TOKEN, X_ACCESS_SECRET (paid per post). Either way at most X_DAILY_CAP posts a day
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
+const { words, EDITION_WORDS, newsTitle, BRANDS, seriesOf } = require("./series.js");
 const DATA = path.resolve(process.env.DATA_DIR || "data");
 const env = Object.assign({}, process.env), DRY = env.SOCIAL_DRY_RUN === "1";
 // secrets pasted from a terminal can carry line breaks (a wrapped line), spaces or a note after them: keep just the value
@@ -119,6 +122,8 @@ const pic = (p, w, shape) => {
   return p.hero ? wide(p.hero, w) : jpeg(p.image, w);
 };
 const withUtm = (u, src) => u + (u.includes("?") ? "&" : "?") + "utm_source=" + src + "&utm_medium=social";
+// the post's link: a franchise post's short one stays short (noUtm), the others say which network sent the visit
+const linkOf = (p, src) => p.noUtm ? p.url : withUtm(p.url, src);
 // the game's Metascore, number of store ratings and release date, from its game page (data/<plat>_games_<n>.json,
 // gs/gamepages.gs: mc, ra = [stars, count], r), else the Metascore from <plat>_scores.json. A page that only points to another (a) is followed.
 const pageCache = {};
@@ -282,25 +287,6 @@ async function readReddit(items, keep) {
   }
   console.log("Reddit: " + n + " new posts with " + REDDIT_MIN_SCORE + "+ upvotes from r/" + REDDIT_SUBS.join(", r/"));
 }
-// titles and headlines alike: lower case, words only; "GTA" is Grand Theft Auto, "KOTOR" Knights of the Old Republic,
-// roman numerals after a word are numbers ("Grand Theft Auto V" = "GTA 5"), Ⅲ is III
-const ROMAN = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 }, UNIROMAN = "ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ";
-const words = s => " " + String(s).replace(/[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]/g, c => " " + ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"][UNIROMAN.indexOf(c)]).toLowerCase()
-  .replace(/[’']s\b/g, "").replace(/[^a-z0-9]+/g, " ").replace(/\bgta\b/g, "grand theft auto").replace(/\bkotor\b/g, "knights of the old republic")
-  .replace(/(\w) (ii|iii|iv|v|vi|vii|viii|ix|x)\b/g, (m, a, r) => a + " " + ROMAN[r]).replace(/\s+/g, " ").trim() + " ";
-const EDITION_WORDS = /\b(standard|deluxe|ultimate|premium|gold|complete|definitive|digital|special|game of the year|goty|enhanced|anniversary|cross-gen|legendary|director'?s cut|remastered)\b( edition| bundle)?|\bedition\b|\bbundle\b|\(pc\)|\bfor (windows|pc)\b|\bwindows\b|\bpc\b|\b(for )?(xbox series x\|s|xbox series x|xbox one|ps4|ps5)( version)?\b/gi;
-const newsTitle = t => words(String(t).replace(/[™®©]/g, "").replace(EDITION_WORDS, " ").replace(/[:–—-]/g, " ")).trim();
-// brands too wide to stand for one series ("Star Wars: Knights of the Old Republic" is the Knights of the Old Republic
-// series), and one-word series names that are ordinary words in headlines
-const BRANDS = new Set(["star wars", "marvel", "lego", "disney", "tom clancy", "warhammer", "warhammer 40 000", "ea sports", "dc", "sonic", "nickelodeon"]);
-const NOT_SERIES = new Set(["blood", "season", "chapter", "part", "episode", "life", "world", "control", "inside", "origins", "legends", "survivor", "portal", "game"]);
-const seriesOf = title => {
-  const parts = String(title).replace(/[™®©]/g, "").replace(EDITION_WORDS, " ").split(/:| - | – | — /).map(p => words(p).trim()).filter(Boolean);
-  let s = parts[0] || "";
-  if (BRANDS.has(s) && parts[1]) s = parts[1];
-  s = s.replace(/ \d+( .*)?$/, "").replace(/^the /, "");
-  return s && !BRANDS.has(s) && !NOT_SERIES.has(s) && (s.includes(" ") || s.length >= 4) ? s : "";
-};
 // a deal's news, 0 to 1: headlines naming the game, and (counting 70% as much) headlines about a new game in its series:
 // its name followed by a number or remake/remaster/reboot/sequel/revival/game, or after "next"/"new" ("GTA 6",
 // "KOTOR Remake", "the next Mortal Kombat game"). Each site counts once, its newest headline: 1 in the last 2 days,
@@ -480,6 +466,32 @@ function weeklyPosts() {
   return { posts, remember: keys => { posts.filter(p => keys.includes(p.key)).forEach(p => { posted[mark(p.key)] = p.week; }); write("social/weekly-posted.json", posted); } };
 }
 
+// the week's franchise sale on each store (jobs/franchise.js picks it, jobs/franchise-card.js draws it and writes
+// data/social/franchise-<plat>.json): "The Resident Evil franchise is on sale on Xbox: 6 games from $7.99", the games by
+// price, when the sale ends; its link the site's short /<store>/franchise/<slug> (the store's search, those games on sale)
+function franchisePosts() {
+  const posted = read("social/franchise-posted.json", {}), posts = [];
+  for (const plat of ["xbox", "ps"]) {
+    const { fr, pics } = read("social/franchise-" + plat + ".json", {});
+    if (!fr || !pics) continue;
+    const key = plat + ":" + fr.key, last = posted[key];
+    if (last && Date.now() - Date.parse(last) < 30 * 864e5 && env.SOCIAL_FORCE !== "1") continue;   // queued already (jobs/franchise.js: 60 days)
+    const F = require("./franchise.js"), store = PLAT[plat].name, n = fr.games.length, from = money(fr.from, fr.currency);
+    const lines = F.priceLines(fr), ends = fr.ends ? "Sale ends " + F.fmtDay(fr.ends) + "." : "";
+    const tag = gameTag(fr.name) || fr.name.replace(/[^A-Za-z0-9]/g, ""), deals = plat === "ps" ? "PlayStationDeals" : "XboxDeals";
+    posts.push({ key, store: plat, title: fr.name + " games on sale on " + store, noUtm: true,
+      head: "The " + fr.name + " franchise is on sale on " + store + ": " + n + " games from " + from,
+      line: "\n" + lines.join("\n") + (ends ? "\n\n" + ends : ""),
+      url: F.franchiseUrl(fr), image: fr.games[0].image, ends: fr.ends, gameTag: tag, tags: [tag, deals, "GameDeals"],
+      igTags: [tag, deals, "GameDeals", plat === "ps" ? "PS5" : "Xbox", "VideoGames", "Gaming"],
+      desc: n + " games from " + from + ". Prices, price history and where to play on GameDealTrack",
+      pin: { title: fr.name + " games on sale on " + store + ": " + n + " games from " + from,
+        description: lines.map(l => l.replace(/: (\S+)$/, " for $1")).join(", ") + "." + (ends ? " " + ends : "") + "\n#" + tag + " #" + deals },
+      card: pics });
+  }
+  return { posts, remember: keys => { keys.forEach(k => { posted[k] = new Date().toISOString(); }); write("social/franchise-posted.json", posted); } };
+}
+
 // ---------- the networks ----------
 
 const graphemes = s => [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(s)].length;
@@ -506,21 +518,21 @@ const NETWORKS = {
       const auth = { authorization: "Bearer " + s.accessJwt };
       // the hashtags Bluesky's gaming and deal feeds collect posts by, and the game's own (people follow game tags); more,
       // unseen, in the post's tags (search and feeds read them too)
-      const store = p.plat === "ps" || /PlayStation/.test(p.tags.join(" ")) ? "ps" : "xbox";
+      const store = p.store || (p.plat === "ps" || /PlayStation/.test(p.tags.join(" ")) ? "ps" : "xbox");
       const shown = [p.gameTag, "GameDeals", store === "ps" ? "PlayStation" : "Xbox", "Gaming"].filter(Boolean);
       const hidden = [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX", "VideoGames", "GamingDeals"];
-      const text = fit([p.head, p.line, shown.map(t => "#" + t).join(" ")], 300);
+      const text = fit([p.head, p.line, (p.noUtm ? "\n" : "") + shown.map(t => "#" + t).join(" ")], 300);   // a franchise post: a blank line before them
       // hashtags as facets (byte offsets), so they're clickable
       const facets = [], enc = new TextEncoder();
       for (const m of text.matchAll(/#(\w+)/g)) {
         const start = enc.encode(text.slice(0, m.index)).length;
         facets.push({ index: { byteStart: start, byteEnd: start + enc.encode(m[0]).length }, features: [{ $type: "app.bsky.richtext.facet#tag", tag: m[1] }] });
       }
-      const external = { uri: withUtm(p.url, "bluesky"), title: p.title, description: "Price history, deal score and where to play on GameDealTrack" };
+      const external = { uri: linkOf(p, "bluesky"), title: p.title, description: p.desc || "Price history, deal score and where to play on GameDealTrack" };
       if (p.card || p.image) {
         try {
           // the roundup's picture: from its file when this run has it (data/social/img), else from the site
-          const card = p.card && (p.card.wide || p.card.tall), local = card && path.join(DATA, card.file);
+          const card = p.card && (p.card.link || p.card.wide || p.card.tall), local = card && path.join(DATA, card.file);
           const img = local && fs.existsSync(local) ? null : await fetch(card ? card.url : pic(p, 1200, "link"));
           const bytes = img ? (img.ok ? Buffer.from(await img.arrayBuffer()) : null) : fs.readFileSync(local);
           if (bytes) {
@@ -540,11 +552,22 @@ const NETWORKS = {
   facebook: {
     ready: () => env.FB_PAGE_ID && env.FB_PAGE_TOKEN,
     async post(p) {
-      const message = [p.head, p.line, withUtm(p.url, "facebook"), "", p.tags.map(t => "#" + t).join(" ")].filter((x, i) => x || i === 3).join("\n");
+      const message = [p.head, p.line, linkOf(p, "facebook"), "", p.tags.map(t => "#" + t).join(" ")].filter((x, i) => x || i === 3).join("\n");
+      // a franchise of more than 7 games: all its games, in two (or more) pictures in one post
+      if (p.card && p.card.wides && p.card.wides.length > 1) {
+        try {
+          const ids = [];
+          for (const url of p.card.wides) ids.push((await ok(await fetch(GRAPH + "/" + env.FB_PAGE_ID + "/photos", { method: "POST",
+            body: new URLSearchParams({ access_token: env.FB_PAGE_TOKEN, url, published: "false" }) }), "Facebook photo")).id);
+          const feed = new URLSearchParams({ access_token: env.FB_PAGE_TOKEN, message });
+          ids.forEach((id, i) => feed.set("attached_media[" + i + "]", JSON.stringify({ media_fbid: id })));
+          return (await ok(await fetch(GRAPH + "/" + env.FB_PAGE_ID + "/feed", { method: "POST", body: feed }), "Facebook")).id;
+        } catch (e) { console.log("  Facebook: pictures failed (" + e.message + "): one picture instead"); }
+      }
       const body = new URLSearchParams({ access_token: env.FB_PAGE_TOKEN });
       // wide: Facebook's desktop feed puts black bars beside a portrait picture
       if (p.card || p.image) { body.set("url", pic(p, 1600, "wide")); body.set("caption", message); }
-      else { body.set("message", message); body.set("link", withUtm(p.url, "facebook")); }
+      else { body.set("message", message); body.set("link", linkOf(p, "facebook")); }
       const r = await ok(await fetch(GRAPH + "/" + env.FB_PAGE_ID + (p.card || p.image ? "/photos" : "/feed"), { method: "POST", body }), "Facebook");
       return r.post_id || r.id;
     }
@@ -555,7 +578,7 @@ const NETWORKS = {
     async post(p) {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
-      const caption = [[p.head, p.line].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [p.gameTag].concat(p.tags, ["VideoGames", "Gaming"]).filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
+      const caption = [[p.head, p.line].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [p.gameTag].concat(p.tags, ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
       const media = async fields => (await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
         body: new URLSearchParams(Object.assign(fields, { access_token: env.FB_PAGE_TOKEN })) }), "Instagram upload")).id;
       const ready = async id => {   // each image is fetched and processed by Instagram first
@@ -592,13 +615,14 @@ const NETWORKS = {
     token: env.PINTEREST_REFRESH_TOKEN ? null : env.PINTEREST_ACCESS_TOKEN || null,
     async post(p) {
       if (!p.card && !p.image) throw new Error("Pinterest needs an image");
-      const link = withUtm(p.url, "pinterest"), description = ([p.head, p.line].filter(Boolean).join("\n") + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
+      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : [p.head, p.line].filter(Boolean).join("\n") + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
+      const title = (p.pin ? p.pin.title : p.title).slice(0, 100);
       // always 2:3 (1000×1500): the board shows pins side by side, and one of another size breaks its grid
       const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : poster(p.image, 1000, 1500);
       if (env.BUFFER_API_KEY && env.BUFFER_PINTEREST_CHANNEL_ID) {
         if (!this.board) this.board = await bufferBoard(env.BUFFER_PINTEREST_CHANNEL_ID, env.PINTEREST_BOARD_ID);
         return viaBuffer(env.BUFFER_PINTEREST_CHANNEL_ID, description, image, p.title,
-          { pinterest: { boardServiceId: this.board, title: p.title.slice(0, 100), url: link } });
+          { pinterest: { boardServiceId: this.board, title, url: link } });
       }
       if (!this.token) {   // access tokens last 30 days, the refresh token a year: get a fresh one each run
         const t = await ok(await fetch(PIN_API + "/v5/oauth/token", { method: "POST",
@@ -609,7 +633,7 @@ const NETWORKS = {
       }
       const r = await ok(await fetch(PIN_API + "/v5/pins", { method: "POST",
         headers: { authorization: "Bearer " + this.token, "content-type": "application/json" },
-        body: JSON.stringify({ board_id: env.PINTEREST_BOARD_ID, title: p.title.slice(0, 100), link, description, alt_text: p.title.slice(0, 500),
+        body: JSON.stringify({ board_id: env.PINTEREST_BOARD_ID, title, link, description, alt_text: p.title.slice(0, 500),
           media_source: { source_type: "image_url", url: image } }) }), "Pinterest");
       return r.id;
     }
@@ -621,7 +645,7 @@ const NETWORKS = {
       const log = read("social/x-log.json", {}), day = today();
       if ((log[day] || 0) >= X_DAILY_CAP) return "skipped (" + X_DAILY_CAP + " posts today, X_DAILY_CAP)";
       // links count as 23 characters on X
-      const url = withUtm(p.url, "x"), tags = p.tags.slice(0, 2).map(t => "#" + t).join(" ");
+      const url = linkOf(p, "x"), tags = p.tags.slice(0, 2).map(t => "#" + t).join(" ");
       // the text, then the link, then the hashtags when they fit
       const body = fit([p.head, p.line, ""], 280 - 24);
       const text = body + "\n" + url + (graphemes(body) + 24 + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
@@ -713,7 +737,7 @@ async function resendPost(nets) {
 //                    a slot missed (nothing waiting yet) is caught up later, at least SOCIAL_MIN_GAP minutes after the last
 //   SOCIAL_MIN_GAP   minutes at least between two posts (default 100)
 //   SOCIAL_KEEP_HOURS  a post still waiting after this many hours is dropped (default 36): the deal is old news by then
-const QUEUES = ["weekly", "xbox", "ps"];   // the weekly roundup first
+const QUEUES = ["weekly", "franchise", "xbox", "ps"];   // the weekly roundup and the franchise sale first
 const STORES = Object.keys(PLAT);
 const [H_FROM, H_TO] = String(env.SOCIAL_HOURS || "13-3").split("-").map(Number);
 const MIN_GAP = Number(env.SOCIAL_MIN_GAP || 100);
@@ -764,9 +788,9 @@ async function next(nets) {
               "deals today: " + STORES.map(s => PLAT[s].name + " " + count(s) + "/" + DAILY).join(", ") + ", " + due + " of " + slots + " slots begun") +
               "; last post " + (log.last ? Math.round(since) + " min ago" : "never"));
   if (!waiting.length || into < 0 || since < MIN_GAP) return;
-  // the weekly roundup first; else a deal, when a slot is due: from the store with the fewest posted today (the other
+  // the weekly roundup and the franchise sale first (outside the deals' slots); else a deal, when a slot is due: from the store with the fewest posted today (the other
   // store than the last post's on a tie), its oldest waiting first. A store's deals beyond today's DAILY wait for tomorrow.
-  let p = waiting.find(it => it.plat === "weekly");
+  let p = waiting.find(it => it.plat === "weekly") || waiting.find(it => it.plat === "franchise");
   if (!p && deals.length < due) {
     const ok = waiting.filter(it => STORES.includes(it.plat) && count(it.plat) < DAILY);
     ok.sort((a, b) => count(a.plat) - count(b.plat) || (a.plat === log.lastPlat) - (b.plat === log.lastPlat) || a.queuedAt.localeCompare(b.queuedAt));
@@ -790,8 +814,8 @@ async function next(nets) {
 
 (async () => {
   const [mode, plat] = process.argv.slice(2);
-  if (!(mode === "weekly" || mode === "next" || (mode === "deals" && PLAT[plat]) || (mode === "resend" && (plat === "prepare" || plat === "post")))) {
-    console.log("usage: node jobs/social.js deals xbox|ps | weekly | next | resend prepare|post"); process.exit(1); }
+  if (!(mode === "weekly" || mode === "franchise" || mode === "next" || (mode === "deals" && PLAT[plat]) || (mode === "resend" && (plat === "prepare" || plat === "post")))) {
+    console.log("usage: node jobs/social.js deals xbox|ps | weekly | franchise | next | resend prepare|post"); process.exit(1); }
   if (mode === "resend" && plat === "prepare") return resendPrepare();
   const only = (env.SOCIAL_ONLY || "").toLowerCase().split(/[\s,]+/).filter(Boolean);   // a manual test on some networks only
   const nets = Object.keys(NETWORKS).filter(n => NETWORKS[n].ready() && (!only.length || only.includes(n)));
@@ -800,7 +824,7 @@ async function next(nets) {
                 "; IG_USER_ID: " + (!env.IG_USER_ID ? "not set" : /^\d+$/.test(env.IG_USER_ID) ? "a number (good)" : "not a number"));
   if (mode === "next") return next(nets);
   if (mode === "resend") return resendPost(nets);
-  const job = mode === "weekly" ? weeklyPosts() : await dealPosts(plat);
+  const job = mode === "weekly" ? weeklyPosts() : mode === "franchise" ? franchisePosts() : await dealPosts(plat);
   // SOCIAL_NOW=1 (a manual run): post right away instead of queueing
   const now = env.SOCIAL_NOW === "1";
   console.log("Social " + mode + (plat ? " " + plat : "") + ": " + job.posts.length + " to " + (now ? "post" : "queue") +
@@ -811,7 +835,7 @@ async function next(nets) {
     return;
   }
   if (!now) {   // queued: it counts as posted, so the next run doesn't pick it again
-    enqueue(mode === "weekly" ? "weekly" : plat, job.posts);
+    enqueue(mode === "weekly" || mode === "franchise" ? mode : plat, job.posts);
     job.remember(job.posts.map(p => p.key));
     return;
   }
