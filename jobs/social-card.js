@@ -25,8 +25,8 @@ const PLAT = {
 };
 // one deal: the game's art filling the picture, with the store's logo (no name) on it; no site address, which makes it
 // look like a bot's post (the discount is in the post's text).
-// fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (art of
-// another shape, e.g. a portrait poster on a wide picture, when the game has no art of the right shape)
+// fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (a
+// portrait poster on a wide picture, when the game has no wide art)
 // a deal's 16:9 art when its queue item has none: the media job (jobs/media.js, once a day) may have found it since
 // the deal was queued. Its hero art, else its first screenshot; PlayStation media is kept by the game's catalog id, else
 // the product id. The media files aren't downloaded by the store runs: fetched from the bucket here.
@@ -53,6 +53,47 @@ function wideArt(plat, id) {
   return fullImg(u);
 }
 const sized = (u, w) => u + (u.includes("?") ? "&" : "?") + "w=" + w;
+// ---------- portrait art, for Instagram (4:5) and Pinterest (2:3) ----------
+// PlayStation's store art is square, and an Xbox game's cover can be too: filling a portrait picture, a square comes out
+// zoomed in, its title cut off. A deal's portrait cover: an Xbox game's own from the Xbox store (data/xbox_posters.json,
+// covers jobs/media.js checked are portrait); else Steam's (its 600×900 library cover) for a game of the same name; else
+// the Xbox store's for a game of the same name. Steam before Xbox for a PlayStation game: Xbox covers can carry an "Xbox
+// One & Xbox Series" banner, which is why Xbox games whose name says Xbox (a cross-generation bundle) are left out.
+// Only the same name (case, punctuation and platform words aside): another edition's or game's art is worse than none.
+// With none (or art that turns out not portrait when drawn) the deal has no portrait pictures and skips Instagram and
+// Pinterest (jobs/social.js).
+const sameName = t => String(t || "").replace(/[™®©]/g, "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/\([^)]*\b(xbox|ps4|ps5|playstation|windows|pc)\b[^)]*\)/gi, " ")
+  .replace(/[\s:–—-]*\b(for )?((xbox one|xbox series x ?\| ?s|xbox series x|ps4|ps5|playstation ?[45])( ?(&|and|\/|,) ?)?)+( version)?$/i, "")
+  .toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "");
+let xbPosters = null, xbNames = null;
+async function steamArt(title, name) {
+  try {
+    const r = await fetch("https://store.steampowered.com/api/storesearch/?cc=us&l=english&term=" + encodeURIComponent(title), { signal: AbortSignal.timeout(15000) });
+    const app = ((r.ok ? await r.json() : {}).items || []).find(a => a.type === "app" && sameName(a.name) === name);
+    if (!app) return "";
+    const u = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + app.id + "/library_600x900.jpg";
+    const h = await fetch(u, { method: "HEAD", signal: AbortSignal.timeout(15000) });
+    return h.ok ? u : "";
+  } catch (e) { console.log("Deal card " + title + ": Steam search failed: " + e.message); return ""; }
+}
+async function portraitArt(plat, it) {
+  if (!xbPosters) xbPosters = load("xbox_posters.json") || {};
+  if (plat === "xbox" && xbPosters[it.key]) return [fullImg(xbPosters[it.key]), "the Xbox store"];
+  const title = it.name || String(it.title || "").replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""), name = sameName(title);
+  if (!name) return ["", ""];
+  const steam = await steamArt(title, name);
+  if (steam) return [steam, "Steam"];
+  if (!xbNames) {
+    xbNames = {};
+    ((load("xbox_catalog_lite.json") || {}).games || []).forEach(r => {
+      const k = sameName(r[1]);
+      if (k && xbPosters[r[0]] && !/xbox/i.test(r[1]) && !xbNames[k]) xbNames[k] = xbPosters[r[0]];
+    });
+  }
+  if (xbNames[name]) return [fullImg(xbNames[name]), "the Xbox store's same game"];
+  return ["", ""];
+}
 function dealHtml(plat, it, w, h, src, fit) {
   const P = PLAT[plat], s = Math.max(Math.min(w, h), w * .75),   // a landscape picture shows narrower than its width suggests: bigger marks
     r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
@@ -98,28 +139,38 @@ async function dealCards(name) {   // name: xbox, ps, or resend (its items say t
       if (!it.hero) it.hero = wideArt(plat, it.key) || "";   // the post's own plain picture (jobs/social.js) uses it too
       const base = plat + "-deal-" + new Date().toISOString().slice(0, 10).replace(/-/g, "") + "-" + String(it.key).replace(/[^A-Za-z0-9]/g, "").slice(0, 40)
         + (redraw ? "-r" + Date.now().toString(36) : "");   // a new name: the networks and the site's cache may have the old picture
+      const [portrait, from] = await portraitArt(plat, it);
+      if (portrait) { it.poster = portrait; console.log("Deal card " + it.title + ": portrait art from " + from); }
+      delete it.portrait;   // known once the tall picture is drawn
       const pics = {};
       for (const [shape, w, h, art] of SHAPES) {
-        // the art of the shape's kind fills it; else the other one, whole, on a blurred copy of itself
-        const other = art === "poster" ? "hero" : "poster";
-        const tries = [[it[art], "cover"], [it[other], "frame"]].filter(t => t[0]);
+        // the portrait shapes: only portrait art, filling the picture (none: no picture, and no Instagram or Pinterest
+        // post); the wide ones: the hero art filling it, else the poster whole on a blurred copy of itself
+        const tall = art === "poster";
+        const tries = (tall ? (it.portrait === false ? [] : [[it.poster, "cover"]]) : [[it.hero, "cover"], [it.poster, "frame"]]).filter(t => t[0]);
         let done = false;
         for (const [src, fit] of tries) {
           try {
             const page = await b.newPage({ viewport: { width: w, height: h } });
             await page.setContent(dealHtml(plat, it, w, h, src, fit), { waitUntil: "networkidle", timeout: 60000 }).catch(() => {});
             await page.evaluate(() => document.fonts.ready);
-            const ok = await page.evaluate(() => { const i = document.querySelector(".art"); return !!(i && i.complete && i.naturalWidth); });
+            const ar = await page.evaluate(() => { const i = document.querySelector(".art"); return i && i.complete && i.naturalWidth ? i.naturalWidth / i.naturalHeight : 0; });
             const name = base + "-" + shape + ".jpg";
-            if (ok) { await page.screenshot({ path: path.join(out, name), type: "jpeg", quality: 88 }); pics[shape] = { file: "social/img/" + name, url: SITE + "/social-img/" + name }; done = true; }
+            if (ar && tall && ar > .85) { it.portrait = false; console.log("Deal card " + it.title + ": its art isn't portrait (" + ar.toFixed(2) + ":1), no Instagram or Pinterest post"); }
+            else if (ar) { await page.screenshot({ path: path.join(out, name), type: "jpeg", quality: 88 }); pics[shape] = { file: "social/img/" + name, url: SITE + "/social-img/" + name }; done = true; if (tall) it.portrait = true; }
             await page.close();
           } catch (e) { console.log("Deal card " + it.title + " (" + shape + ") failed: " + e.message); }
           if (done) break;
         }
-        if (!done) console.log("Deal card " + it.title + " (" + shape + "): no art loaded, the post keeps the plain picture");
+        if (!done && tall && it.portrait !== false) { it.portrait = false; console.log("Deal card " + it.title + " (" + shape + "): no portrait art, no Instagram or Pinterest post"); }
+        else if (!done && !tall) console.log("Deal card " + it.title + " (" + shape + "): no art loaded, the post keeps the plain picture");
       }
-      // a shape that failed to redraw keeps its old picture
-      if (Object.keys(pics).length) { it.pics = Object.assign({}, it.pics, pics); console.log("Deal card: " + base + " (" + it.title + ")"); }
+      // without portrait art, no portrait pictures (an old one from before would be the zoomed-in square); a wide shape
+      // that failed to redraw keeps its old picture
+      it.pics = Object.assign({}, it.pics, pics);
+      if (it.portrait === false) { delete it.pics.tall; delete it.pics.poster; }
+      if (!Object.keys(it.pics).length) delete it.pics;
+      console.log("Deal card: " + base + " (" + it.title + ")");
     }
     await b.close();
     fs.writeFileSync(path.join(DATA, file), JSON.stringify(Object.assign(q, { items })));
