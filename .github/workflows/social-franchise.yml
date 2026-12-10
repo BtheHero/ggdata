@@ -10,6 +10,15 @@ on:
         description: "Post again even if this franchise was posted lately"
         type: boolean
         default: false
+      store:
+        description: "Which store's franchise to post"
+        type: choice
+        options: [both, xbox, ps]
+        default: both
+      franchise:
+        description: "Post this franchise (e.g. Resident Evil) instead of the best one, when it qualifies; empty: the best"
+        type: string
+        default: ""
       only:
         description: "Post only to these networks (e.g. facebook,instagram); empty: all that are set up"
         type: string
@@ -40,6 +49,9 @@ jobs:
       - name: Note what was downloaded
         run: node tools/upload.js snapshot
       - name: Pick each store's franchise and draw its pictures
+        env:
+          FRANCHISE_STORE: ${{ inputs.store }}
+          FRANCHISE_PICK: ${{ inputs.franchise }}
         run: |
           npm install --no-save --no-package-lock --silent playwright-core@1.48.2
           node jobs/franchise-card.js
@@ -69,6 +81,7 @@ jobs:
           SOCIAL_FORCE: ${{ inputs.force && '1' || '' }}
           SOCIAL_NOW: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
           SOCIAL_ONLY: ${{ inputs.only }}
+          FRANCHISE_STORE: ${{ inputs.store }}
         run: node jobs/social.js franchise
       - name: Upload what was posted
         if: always()

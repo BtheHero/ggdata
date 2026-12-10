@@ -1,6 +1,7 @@
 // The week's franchise sale pictures (jobs/franchise.js picks the franchise), for jobs/social.js franchise.
 //
 //   node jobs/franchise-card.js       both stores: picks each one's franchise and draws its pictures
+//   FRANCHISE_STORE=xbox|ps, FRANCHISE_PICK=<name>   (a manual run) one store only, that franchise (jobs/franchise.js)
 //
 // Writes data/social/img/<plat>-fr-<date>-<shape>.jpg, served by the site at /social-img/<name>:
 //   cover     1080×1350  the franchise's covers as a wall, its name, how many games and from what price (Instagram's first)
@@ -107,7 +108,9 @@ async function main() {
   const out = path.join(DATA, "social", "img"), day = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   fs.mkdirSync(out, { recursive: true });
   let b = null;
-  for (const plat of ["xbox", "ps"]) {
+  // FRANCHISE_STORE (a manual run): one store only; the other's pick isn't drawn or posted this time
+  const only = process.env.FRANCHISE_STORE;
+  for (const plat of ["xbox", "ps"].filter(p => !only || only === "both" || p === only)) {
     console.log("Franchise " + plat + ":");
     const fr = F.pick(plat, { log: true }), info = path.join(DATA, "social", "franchise-" + plat + ".json");
     if (!fr) { fs.writeFileSync(info, "{}"); console.log("  none this week"); continue; }

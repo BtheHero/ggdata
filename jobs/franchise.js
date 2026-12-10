@@ -4,6 +4,8 @@
 //
 //   node jobs/franchise.js        prints this week's ranking on both stores (nothing is written)
 //
+//   FRANCHISE_PICK=<name>  (a manual run) that franchise instead of the best one, when it qualifies
+//
 // The rules:
 //   - a franchise is the games whose titles have the same series (jobs/series.js seriesOf); a series whose name starts
 //     with another's joins it ("Resident Evil Village" is Resident Evil, "Halo Wars" is Halo)
@@ -105,7 +107,10 @@ function pick(plat, opts) {
   ranked.sort((a, b) => b.score - a.score);
   if (o.log) ranked.slice(0, 8).forEach((f, i) => console.log("  " + (i ? "next  " : "picked") + " " + f.score.toFixed(1) + "  " + f.key + ": " + f.games.length +
     " games from $" + Math.min(...f.games.map(g => g.price)).toFixed(2) + (f.news.length ? "; news: " + f.news.length + " (" + f.news[0] + ")" : "")));
-  const f = ranked[0];
+  // FRANCHISE_PICK (a manual run): that franchise instead of the best, when it qualifies ("Resident Evil")
+  const want = o.want != null ? o.want : process.env.FRANCHISE_PICK ? words(process.env.FRANCHISE_PICK).trim() : "";
+  const f = want ? ranked.find(x => x.key === want) : ranked[0];
+  if (want && o.log) console.log("  " + (f ? "chosen: " + want : want + " doesn't qualify on this store"));
   if (!f) return null;
   const name = nameOf(f.key, f.games.map(g => g.title));
   // oldest first (the store's release date); each game under its own name, without the edition
