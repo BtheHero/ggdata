@@ -30,7 +30,7 @@ Images: each deal gets its own picture for each network, in that network's feed 
 | X, Facebook | 1600×900 | 16:9 | the wide hero art |
 | Bluesky (link card) | 1200×630 | 1.91:1 | the wide hero art |
 
-When a game lacks the art of the right shape, the other one is shown whole on a blurred copy of itself; if no picture can be drawn or served, the post uses the plain art. The weekly roundup keeps its top-5 pictures (1080×1350 for Instagram and Pinterest, 1200×630 for X, Bluesky and Facebook). Plain store art is converted to JPEG by the free image proxy [wsrv.nl](https://wsrv.nl), because Instagram only accepts JPEGs and Bluesky needs images under 1 MB.
+When a game lacks the art of the right shape, the other one is shown whole on a blurred copy of itself; if no picture can be drawn or served, the post uses the plain art. The weekly roundup keeps its top-5 pictures (1080×1350 for Instagram, 1000×1500 for Pinterest, 1200×630 for X, Bluesky and Facebook). Every pin is 1000×1500, the roundup's too: the board shows pins side by side, and one of another size breaks its grid. Plain store art is converted to JPEG by the free image proxy [wsrv.nl](https://wsrv.nl), because Instagram only accepts JPEGs and Bluesky needs images under 1 MB.
 
 **Post a deal again now**: Actions → **Social resend** → Run workflow, with the deals (`xbox:<product id>` or `ps:<product id>`, the id from the game page's address) and the networks (default `instagram,pinterest`; empty for all). It uses today's price and draws the pictures first.
 

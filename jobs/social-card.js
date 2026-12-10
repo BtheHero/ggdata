@@ -10,7 +10,8 @@
 //   SOCIAL_REDRAW=1 node jobs/social-card.js deals xbox|ps   draws every waiting deal's pictures again, under new names
 //                                     (after a change to how they look: .github/workflows/social-redraw.yml)
 //
-// Writes data/social/img/<plat>-<week>-tall.jpg (1080×1350, Instagram and Pinterest) and -wide.jpg (1200×630, Bluesky
+// Writes data/social/img/<plat>-<week>-tall.jpg (1080×1350, Instagram), -poster.jpg (1000×1500, Pinterest: the deals'
+// pins' size) and -wide.jpg (1200×630, Bluesky
 // and Facebook). They're uploaded with the other files and served by the site at /social-img/<name> (functions/
 // social-img in the site), the address the posts give Facebook, Instagram and Pinterest.
 // Drawn by a browser: playwright-core with the runner's Chrome (CHROME_PATH, else /usr/bin/google-chrome), or playwright.
@@ -36,8 +37,9 @@ const MARK = (c1, c2, c3) => `<svg viewBox="0 0 48 48"><defs>
 
 // tall (1080×1350): a header, the 5 games one under another. wide (1200×630, shown about 350-500 px wide in the feeds):
 // the header on the left, the 5 games on the right in one list, its text big enough to read on a phone
+// poster (1000×1500, Pinterest): the tall one at the deals' pins' size, so the board's grid stays even
 function html(plat, wk, games, shape) {
-  const P = PLAT[plat], tall = shape === "tall";
+  const P = PLAT[plat], tall = shape === "tall" || shape === "poster", W = shape === "poster" ? 1000 : 1080, H = shape === "poster" ? 1500 : 1350;
   const rows = games.map((g, i) => {
     const pct = Math.round((1 - g.price / g.msrp) * 100), img = fullImg(g.sq || g.image);
     return `<div class="g">
@@ -54,13 +56,13 @@ function html(plat, wk, games, shape) {
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;700&family=Figtree:wght@500;600;700;800&display=block" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0}
-body{width:${z(1080, 1200)};height:${z(1350, 630)};overflow:hidden;font-family:Figtree,sans-serif;color:#eef5f1;
+body{width:${tall ? W + "px" : "1200px"};height:${tall ? H + "px" : "630px"};overflow:hidden;font-family:Figtree,sans-serif;color:#eef5f1;
   background:radial-gradient(ellipse 60% 45% at 100% 0%,${P.c2}55,transparent 70%),radial-gradient(ellipse 50% 40% at 0% 100%,${P.c3}66,transparent 70%),${P.bg};
   display:flex;${tall ? "flex-direction:column;padding:64px 60px 52px" : "gap:34px;padding:34px 34px 34px 40px"}}
 .side{width:330px;flex:none;display:flex;flex-direction:column;justify-content:space-between;padding:6px 0 4px}
 .hd{display:flex;${tall ? "align-items:center;gap:22px" : "flex-direction:column;align-items:flex-start;gap:22px"}}
 .hd svg{width:${z(92, 88)};height:${z(92, 88)};flex:none;filter:drop-shadow(0 6px 18px ${P.c2}80)}
-h1{font:800 ${z(47, 54)}/1.08 Figtree;letter-spacing:-.015em;${tall ? "white-space:nowrap" : ""}}
+h1{font:800 ${z(47, 54)}/1.08 Figtree;letter-spacing:-.015em;${shape === "tall" ? "white-space:nowrap" : ""}}
 h1 i{font-style:normal;background:linear-gradient(90deg,${P.c1},${P.c2});-webkit-background-clip:text;background-clip:text;color:transparent}
 .dt{margin-top:${z(10, 16)};font:600 ${z(24, 28)}/1 Figtree;color:${P.mute}}
 .ls{flex:1;min-width:0;display:flex;flex-direction:column;gap:${z(18, 10)};${tall ? "margin:46px 0 34px" : ""}}
@@ -213,7 +215,7 @@ async function main() {
   for (const plat of ["xbox", "ps"]) {
     const t = topFive(plat);
     if (!t) { console.log("Social cards " + plat + ": no week list"); continue; }
-    for (const [shape, w, h] of [["tall", 1080, 1350], ["wide", 1200, 630]]) {
+    for (const [shape, w, h] of [["tall", 1080, 1350], ["poster", 1000, 1500], ["wide", 1200, 630]]) {
       const page = await b.newPage({ viewport: { width: w, height: h } });
       await page.setContent(html(plat, t.wk, t.games, shape), { waitUntil: "networkidle", timeout: 60000 }).catch(() => {});
       await page.evaluate(() => document.fonts.ready);
@@ -240,9 +242,9 @@ async function main() {
       console.log("Social card: " + (done ? "social/img/" + name : "no picture for " + g.title));
     }
   }
-  // keep the last 8 weeks (each: the list's 2 pictures and up to 5 games')
+  // keep the last 8 weeks (each: the list's 3 pictures and up to 5 games')
   const files = fs.readdirSync(out).sort();
-  ["xbox", "ps"].forEach(p => files.filter(f => f.startsWith(p + "-") && !f.includes("-deal-")).reverse().slice(8 * 7).forEach(f => fs.unlinkSync(path.join(out, f))));
+  ["xbox", "ps"].forEach(p => files.filter(f => f.startsWith(p + "-") && !f.includes("-deal-")).reverse().slice(8 * 8).forEach(f => fs.unlinkSync(path.join(out, f))));
   await b.close();
 }
 if (require.main === module) {

@@ -96,7 +96,7 @@ const wide = (u, w) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) + "&w
 // the weekly roundup's own pictures (jobs/social-card.js): a tall one (Instagram, Pinterest) and a wide one (Bluesky, Facebook)
 const cardOf = (plat, week) => {
   const c = {};
-  ["tall", "wide"].forEach(shape => { const name = plat + "-" + week + "-" + shape + ".jpg", file = "social/img/" + name;   // file: in data/
+  ["tall", "wide", "poster"].forEach(shape => { const name = plat + "-" + week + "-" + shape + ".jpg", file = "social/img/" + name;   // file: in data/
     if (fs.existsSync(path.join(DATA, file))) c[shape] = { file, url: SITE + "/social-img/" + name }; });
   // each game's own picture (jobs/social-card.js), for Instagram's carousel after the list
   const slides = [1, 2, 3, 4, 5].map(i => plat + "-" + week + "-g" + i + "-tall.jpg").filter(n => fs.existsSync(path.join(DATA, "social/img/" + n)));
@@ -110,7 +110,8 @@ const poster = (u, w, h) => u ? "https://wsrv.nl/?url=" + encodeURIComponent(u) 
 // store's logo and the site) when it has one; else the poster for the tall shapes, the hero art (else the cover) for the wide
 const pic = (p, w, shape) => {
   const tall = shape === "tall" || shape === "poster";
-  const c = p.card && (p.card[tall ? "tall" : "wide"] || p.card.wide || p.card.tall);
+  // (Pinterest: the 2:3 one, the same size as the deals' pins, which sit side by side in the board's grid)
+  const c = p.card && ((shape === "poster" && p.card.poster) || p.card[tall ? "tall" : "wide"] || p.card.wide || p.card.tall);
   if (c) return c.url;
   const d = p.pics && p.pics[shape];
   if (d) return d.url;
@@ -592,7 +593,8 @@ const NETWORKS = {
     async post(p) {
       if (!p.card && !p.image) throw new Error("Pinterest needs an image");
       const link = withUtm(p.url, "pinterest"), description = ([p.head, p.line].filter(Boolean).join("\n") + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
-      const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : jpeg(p.image, 1000);
+      // always 2:3 (1000×1500): the board shows pins side by side, and one of another size breaks its grid
+      const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : poster(p.image, 1000, 1500);
       if (env.BUFFER_API_KEY && env.BUFFER_PINTEREST_CHANNEL_ID) {
         if (!this.board) this.board = await bufferBoard(env.BUFFER_PINTEREST_CHANNEL_ID, env.PINTEREST_BOARD_ID);
         return viaBuffer(env.BUFFER_PINTEREST_CHANNEL_ID, description, image, p.title,
