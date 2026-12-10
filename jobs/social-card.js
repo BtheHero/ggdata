@@ -72,9 +72,12 @@ async function steamArt(title, name) {
     const r = await fetch("https://store.steampowered.com/api/storesearch/?cc=us&l=english&term=" + encodeURIComponent(title), { signal: AbortSignal.timeout(15000) });
     const app = ((r.ok ? await r.json() : {}).items || []).find(a => a.type === "app" && sameName(a.name) === name);
     if (!app) return "";
-    const u = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + app.id + "/library_600x900.jpg";
-    const h = await fetch(u, { method: "HEAD", signal: AbortSignal.timeout(15000) });
-    return h.ok ? u : "";
+    // the double-size cover (1200×1800) when the game has one: the 600×900 one comes out soft on a 1080-wide picture
+    for (const f of ["library_600x900_2x.jpg", "library_600x900.jpg"]) {
+      const u = "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/" + app.id + "/" + f;
+      if ((await fetch(u, { method: "HEAD", signal: AbortSignal.timeout(15000) })).ok) return u;
+    }
+    return "";
   } catch (e) { console.log("Deal card " + title + ": Steam search failed: " + e.message); return ""; }
 }
 async function portraitArt(plat, it) {
