@@ -213,6 +213,10 @@ function bothOf(p, link) {
     line: "\n" + PLAT[hi.plat].name + ": " + money(hi.price, hi.currency) + " " + off(hi) + at(hi.url), tagged: !!p.gameTag };
 }
 
+// the post's hashtags: both stores' when it names both (Xbox's first, as in its text), else its store's
+const BOTH_TAGS = ["Xbox", "PlayStation", "XboxDeals", "PSDeals", "GameDeals"];
+const tagsOf = p => bothOf(p, null) ? BOTH_TAGS : p.tags;
+
 // ---------- short links ----------
 // gamedealtrack.com/go/<code>: the site's own short links (functions/go in the site) for the links in a post's text on
 // Bluesky and Facebook. The site's own address reads better than a link shortener's (and X's posts go through Buffer,
@@ -566,8 +570,9 @@ const NETWORKS = {
       // the hashtags Bluesky's gaming and deal feeds collect posts by, and the game's own (people follow game tags); more,
       // unseen, in the post's tags (search and feeds read them too)
       const store = p.store || (p.plat === "ps" || /PlayStation/.test(p.tags.join(" ")) ? "ps" : "xbox");
-      const shown = [p.gameTag, "GameDeals", store === "ps" ? "PlayStation" : "Xbox", "Gaming"].filter(Boolean);
-      const hidden = [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX", "VideoGames", "GamingDeals"];
+      const two = !!bothOf(p, null);   // a post naming both stores: both stores' tags
+      const shown = [p.gameTag, "GameDeals"].concat(two ? ["Xbox", "PlayStation"] : [store === "ps" ? "PlayStation" : "Xbox"], ["Gaming"]).filter(Boolean);
+      const hidden = (two ? ["XboxDeals", "PSDeals", "XboxSeriesX", "PS5"] : [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX"]).concat(["VideoGames", "GamingDeals"]);
       // on sale on both stores: both links in the text (shown without their https://, as Bluesky shows links)
       const both = bothOf(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
       const tail = (both ? shown.filter(t => t !== p.gameTag) : shown).map(t => "#" + t).join(" ");
@@ -605,7 +610,7 @@ const NETWORKS = {
     async post(p) {
       // the post's link (short), then the hashtags; on sale on both stores, each store's link in the text
       const both = bothOf(p, u => short(withUtm(u, "facebook"))), link = p.noUtm ? p.url : short(linkOf(p, "facebook"));
-      const message = (both ? [both.head, both.line, "", p.tags.map(t => "#" + t).join(" ")] : [p.head, p.line, link, "", p.tags.map(t => "#" + t).join(" ")])
+      const message = (both ? [both.head, both.line, "", tagsOf(p).map(t => "#" + t).join(" ")] : [p.head, p.line, link, "", p.tags.map(t => "#" + t).join(" ")])
         .filter((x, i, a) => x || i === a.length - 2).join("\n");
       // a franchise of more than 7 games: all its games, in two (or more) pictures in one post
       if (p.card && p.card.wides && p.card.wides.length > 1) {
@@ -633,7 +638,7 @@ const NETWORKS = {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
       const both = bothOf(p, null);
-      const caption = [(both ? [both.head, both.line] : [p.head, p.line]).filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [both && both.tagged ? "" : p.gameTag].concat(p.tags, ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
+      const caption = [(both ? [both.head, both.line] : [p.head, p.line]).filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [both && both.tagged ? "" : p.gameTag].concat(tagsOf(p), ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
       const media = async fields => (await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
         body: new URLSearchParams(Object.assign(fields, { access_token: env.FB_PAGE_TOKEN })) }), "Instagram upload")).id;
       const ready = async id => {   // each image is fetched and processed by Instagram first
@@ -670,7 +675,7 @@ const NETWORKS = {
     token: env.PINTEREST_REFRESH_TOKEN ? null : env.PINTEREST_ACCESS_TOKEN || null,
     async post(p) {
       if (!p.card && !p.image) throw new Error("Pinterest needs an image");
-      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : (b => (b ? [b.head, b.line] : [p.head, p.line]).filter(Boolean).join("\n"))(bothOf(p, null)) + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
+      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : (b => (b ? [b.head, b.line] : [p.head, p.line]).filter(Boolean).join("\n"))(bothOf(p, null)) + "\n" + tagsOf(p).map(t => "#" + t).join(" ")).slice(0, 500);
       const title = (p.pin ? p.pin.title : p.title).slice(0, 100);
       // always 2:3 (1000×1500): the board shows pins side by side, and one of another size breaks its grid
       const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : poster(p.image, 1000, 1500);
@@ -700,7 +705,7 @@ const NETWORKS = {
       const log = read("social/x-log.json", {}), day = today();
       if ((log[day] || 0) >= X_DAILY_CAP) return "skipped (" + X_DAILY_CAP + " posts today, X_DAILY_CAP)";
       // links count as 23 characters on X
-      const url = linkOf(p, "x"), tags = p.tags.slice(0, 2).map(t => "#" + t).join(" ");
+      const url = linkOf(p, "x"), tags = tagsOf(p).slice(0, 2).map(t => "#" + t).join(" ");
       // the text, then the link, then the hashtags when they fit
       const body = fit([p.head, p.line, ""], 280 - 24);
       let text = body + "\n" + url + (graphemes(body) + 24 + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
