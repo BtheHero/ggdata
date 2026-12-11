@@ -62,15 +62,7 @@ const entry = (id, g) => ({
 const clean = e => { Object.keys(e).forEach(k => { if (e[k] === undefined || e[k] === null || (Array.isArray(e[k]) && !e[k].length)) delete e[k]; }); return e; };
 
 // One key per game (every edition and platform version of it), as the game pages' "Other editions" do
-const editionKey = t => {
-  let s = String(t || "").replace(/[™®©]/g, "").replace(/\s*[([](pc|windows|xbox[^)\]]*|ps[45][^)\]]*|pre-?order)[)\]]\s*$/i, "").replace(/\s*[-–:]?\s*pre-?order\s*$/i, "");
-  const parts = s.split(/\s*(?:[:–—|]|\s-\s)\s*/);   // only the part after the last separator can name the edition
-  // (a short last part only, "Vault Edition" / "Cross-Gen Bundle": "Legacy of Atlantis Deluxe Edition" keeps its subtitle)
-  if (parts.length > 1 && /\b(edition|bundle|version)\b/i.test(parts[parts.length - 1]) && parts[parts.length - 1].split(/\s+/).length <= 3) s = parts.slice(0, -1).join(" ");
-  s = s.replace(/\s*((standard|deluxe|ultimate|premium|gold|vault|complete|definitive|digital|collector'?s|anniversary|special|enhanced|legendary|launch|cross-gen|game of the year|goty|platinum|limited|super|plus|\d+(st|nd|rd|th))\s+)+(edition|bundle|version)\b.*$/i, "");
-  return s.toLowerCase().replace(/\b(xbox one|xbox series x\|s|xbox series x|for xbox series x\|s|windows( 10)?|for pc|pc|ps4|ps5)\b/g, " ")
-    .replace(/\s*(game of the year|goty)\b.*$/, "").replace(/\s*[\(\[].*?[\)\]]/g, "").replace(/[^a-z0-9]+/g, "");
-};
+const { editionKey } = require("./series.js");
 // The same publisher however the store spells it (site.js pubKey: the same rule)
 const pubKey = p => String(p || "").toLowerCase().normalize("NFKD").replace(/[™®©]/g, "").replace(/[^a-z0-9& ]+/g, " ")
   .replace(/\b(inc|incorporated|ltd|limited|llc|l l c|co|corp|corporation|gmbh|s a|sa|sas|srl|ab|plc|pty|kk|k k|of america|america|europe|usa|us|uk|japan|holdings)\b/g, " ")

@@ -24,7 +24,7 @@
 //   X          BUFFER_API_KEY, BUFFER_X_CHANNEL_ID (through Buffer), or else X's own API: X_API_KEY, X_API_SECRET,
 //              X_ACCESS_TOKEN, X_ACCESS_SECRET (paid per post). Either way at most X_DAILY_CAP posts a day
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
-const { words, EDITION_WORDS, newsTitle, BRANDS, seriesOf } = require("./series.js");
+const { words, EDITION_WORDS, newsTitle, BRANDS, seriesOf, editionKey } = require("./series.js");
 const DATA = path.resolve(process.env.DATA_DIR || "data");
 const env = Object.assign({}, process.env), DRY = env.SOCIAL_DRY_RUN === "1";
 // secrets pasted from a terminal can carry line breaks (a wrapped line), spaces or a note after them: keep just the value
@@ -164,6 +164,67 @@ function subLine(plat, tiers) {
   else name = t.has("psessential") ? "Essential" : t.has("psextra") ? "Extra" : t.has("pspremium") ? "Premium" : "";
   return !name ? "" : "Also available on " + (name === "PC" ? "PC Game Pass" : (plat === "xbox" ? "Game Pass " : "PS Plus ") + name) + ".";
 }
+// ---------- the same game on sale on the other store ----------
+// A deal post says so when the game (any edition of it: series.js editionKey) is on sale on the other store too, for at
+// least another day: "Also on sale on Xbox: $1.99 (90% off) until Dec 17.", naming the edition when it isn't the same
+// ("Also on sale on PlayStation: Deluxe Edition $31.99 (60% off) until Dec 15."), with a link to its game page where the
+// network makes links clickable (Bluesky, Facebook, X). Found when the deal is queued (each store run has both stores'
+// sales), checked again when it's posted.
+const OTHER = { xbox: "ps", ps: "xbox" }, otherSales = {};
+const EDITION_NAME = /\b((?:standard|deluxe|digital deluxe|ultimate|premium|gold|complete|definitive|game of the year|goty|enhanced|anniversary|cross-gen|legendary|special|collector[’']?s|launch|vault|platinum)\s+(?:edition|bundle|version))\s*$/i;
+const plainTitle = t => String(t).replace(/[™®©]/g, "").replace(/\s*\((xbox[^)]*|ps[45][^)]*|pc|windows)\)\s*$/i, "").replace(/\s+/g, " ").trim().toLowerCase();
+function otherDeal(plat, title) {
+  const o = OTHER[plat];
+  if (!otherSales[o]) {   // the other store's games on sale, the cheapest edition of each
+    otherSales[o] = {};
+    (read(o + "_sales.json", {}).games || []).forEach(g => {
+      if (g.pc || !(g.price > 0) || !(g.msrp > g.price) || (g.saleEnds && Date.parse(g.saleEnds) < Date.now() + 864e5)) return;
+      const k = editionKey(g.title);
+      if (k && (!otherSales[o][k] || g.price < otherSales[o][k].price)) otherSales[o][k] = g;
+    });
+  }
+  const g = otherSales[o][editionKey(title)];
+  if (!g) return null;
+  const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(String(g.title).replace(/[™®©]/g, ""));
+  return { plat: o, id: g.productId, price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
+    edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", url: pageUrl(o, g.productId, g.title) };
+}
+const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+// the line, while that sale lasts ("" after)
+function alsoOf(p) {
+  const o = p.other;
+  if (!o || (o.ends && !(Date.parse(o.ends) > Date.now()))) return "";
+  return "Also on sale on " + PLAT[o.plat].name + ": " + (o.edition ? o.edition + " " : "") + money(o.price, o.currency) + " (" + o.pct + "% off)" +
+    (o.ends ? " until " + day(o.ends) : "") + ".";
+}
+// the post's line (its subscription line) with it after a blank line, and its link when link(url) gives one
+function lineFor(p, link) {
+  const a = alsoOf(p);
+  if (!a) return p.line || "";
+  return (p.line ? p.line + "\n\n" : "\n") + a + (link ? "\n" + link(p.other.url) : "");
+}
+
+// ---------- short links ----------
+// gamedealtrack.com/go/<code>: the site's own short links (functions/go in the site) for the links in a post's text on
+// Bluesky and Facebook. The site's own address reads better than a link shortener's (and X's posts go through Buffer,
+// which shortens them with buff.ly). Each code is a file, data/go/<code> (the address it leads to), uploaded at once so
+// it works the moment the post is up; the same address always gets the same code. The full address when it can't be
+// uploaded (no R2: a local run).
+function short(url) {
+  if (DRY || !env.R2 || !url.startsWith(SITE + "/")) return url;
+  const code = BigInt("0x" + crypto.createHash("sha256").update(url).digest("hex").slice(0, 15)).toString(36).padStart(8, "0").slice(-7);
+  const file = path.join(DATA, "go", code);
+  try {
+    if (!fs.existsSync(file)) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, url);
+      require("child_process").execFileSync("aws", ["s3", "cp", file, "s3://ggdata/data/go/" + code, "--content-type", "text/plain",
+        "--endpoint-url", env.R2, "--only-show-errors"]);
+    }
+    return SITE + "/go/" + code;
+  } catch (e) { console.log("  short link for " + url + " failed (" + e.message + "): the full address instead"); return url; }
+}
+
 // the game's own hashtag: its name without edition words, publisher brands or a bundle's second game, the subtitle only
 // when the name is one word ("#Cyberpunk2077", "#GrandTheftAutoV", "#BatmanArkhamKnight", "#MaddenNFL27", "#FinalFantasyVIIRebirth";
 // "#KnightsOfTheOldRepublic" for "Star Wars: Knights of the Old Republic"), "" when that's too short or long to be one
@@ -184,7 +245,8 @@ function dealPost(plat, g) {
   const sub = subLine(plat, g.tiers);
   return { key: g.productId, name: g.title, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, g.title, p.price, p.currency, pct, g.saleEnds), line: sub,
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, gameTag: gameTag(g.title), ends: g.saleEnds || "",
-    deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub } };   // for its pictures (jobs/social-card.js deals)
+    deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub },   // for its pictures (jobs/social-card.js deals)
+    other: otherDeal(plat, g.title) };
 }
 // ---------- trending: the store's charts, rising games and the news ----------
 // A deal's place in line mixes how good and well known the game is with what people are buying and talking about now:
@@ -497,13 +559,16 @@ const NETWORKS = {
       const store = p.store || (p.plat === "ps" || /PlayStation/.test(p.tags.join(" ")) ? "ps" : "xbox");
       const shown = [p.gameTag, "GameDeals", store === "ps" ? "PlayStation" : "Xbox", "Gaming"].filter(Boolean);
       const hidden = [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX", "VideoGames", "GamingDeals"];
-      const text = fit([p.head, p.line, (p.noUtm ? "\n" : "") + shown.map(t => "#" + t).join(" ")], 300);   // a franchise post: a blank line before them
-      // hashtags as facets (byte offsets), so they're clickable
-      const facets = [], enc = new TextEncoder();
-      for (const m of text.matchAll(/#(\w+)/g)) {
+      // (the other store's link shown without its https://, as Bluesky shows links)
+      const line = lineFor(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
+      const text = fit([p.head, line, (p.noUtm || alsoOf(p) ? "\n" : "") + shown.map(t => "#" + t).join(" ")], 300);   // a blank line before them after a list or the other store's link
+      // hashtags and links as facets (byte offsets), so they're clickable
+      const facets = [], enc = new TextEncoder(), at = (m, feature) => {
         const start = enc.encode(text.slice(0, m.index)).length;
-        facets.push({ index: { byteStart: start, byteEnd: start + enc.encode(m[0]).length }, features: [{ $type: "app.bsky.richtext.facet#tag", tag: m[1] }] });
-      }
+        facets.push({ index: { byteStart: start, byteEnd: start + enc.encode(m[0]).length }, features: [feature] });
+      };
+      for (const m of text.matchAll(/(^|\s)(#\w+)/g)) at({ index: m.index + m[1].length, 0: m[2] }, { $type: "app.bsky.richtext.facet#tag", tag: m[2].slice(1) });
+      for (const m of text.matchAll(/(?:https:\/\/)?gamedealtrack\.com\/\S+/g)) at(m, { $type: "app.bsky.richtext.facet#link", uri: m[0].startsWith("https://") ? m[0] : "https://" + m[0] });
       const external = { uri: linkOf(p, "bluesky"), title: p.title, description: p.desc || "Price history, deal score and where to play on GameDealTrack" };
       if (p.card || p.image) {
         try {
@@ -528,7 +593,10 @@ const NETWORKS = {
   facebook: {
     ready: () => env.FB_PAGE_ID && env.FB_PAGE_TOKEN,
     async post(p) {
-      const message = [p.head, p.line, linkOf(p, "facebook"), "", p.tags.map(t => "#" + t).join(" ")].filter((x, i) => x || i === 3).join("\n");
+      // the post's link (short), then the other store's line and link, then the hashtags
+      const also = alsoOf(p), link = p.noUtm ? p.url : short(linkOf(p, "facebook"));
+      const message = [p.head, p.line, link, also ? "\n" + also + "\n" + short(withUtm(p.other.url, "facebook")) : "", "", p.tags.map(t => "#" + t).join(" ")]
+        .filter((x, i) => x || i === 4).join("\n");
       // a franchise of more than 7 games: all its games, in two (or more) pictures in one post
       if (p.card && p.card.wides && p.card.wides.length > 1) {
         try {
@@ -543,7 +611,7 @@ const NETWORKS = {
       const body = new URLSearchParams({ access_token: env.FB_PAGE_TOKEN });
       // wide: Facebook's desktop feed puts black bars beside a portrait picture
       if (p.card || p.image) { body.set("url", pic(p, 1600, "wide")); body.set("caption", message); }
-      else { body.set("message", message); body.set("link", linkOf(p, "facebook")); }
+      else { body.set("message", message); body.set("link", link); }
       const r = await ok(await fetch(GRAPH + "/" + env.FB_PAGE_ID + (p.card || p.image ? "/photos" : "/feed"), { method: "POST", body }), "Facebook");
       return r.post_id || r.id;
     }
@@ -554,7 +622,7 @@ const NETWORKS = {
     async post(p) {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
-      const caption = [[p.head, p.line].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [p.gameTag].concat(p.tags, ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
+      const caption = [[p.head, lineFor(p, null)].filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [p.gameTag].concat(p.tags, ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
       const media = async fields => (await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
         body: new URLSearchParams(Object.assign(fields, { access_token: env.FB_PAGE_TOKEN })) }), "Instagram upload")).id;
       const ready = async id => {   // each image is fetched and processed by Instagram first
@@ -591,7 +659,7 @@ const NETWORKS = {
     token: env.PINTEREST_REFRESH_TOKEN ? null : env.PINTEREST_ACCESS_TOKEN || null,
     async post(p) {
       if (!p.card && !p.image) throw new Error("Pinterest needs an image");
-      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : [p.head, p.line].filter(Boolean).join("\n") + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
+      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : [p.head, lineFor(p, null)].filter(Boolean).join("\n") + "\n" + p.tags.map(t => "#" + t).join(" ")).slice(0, 500);
       const title = (p.pin ? p.pin.title : p.title).slice(0, 100);
       // always 2:3 (1000×1500): the board shows pins side by side, and one of another size breaks its grid
       const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : poster(p.image, 1000, 1500);
@@ -624,7 +692,10 @@ const NETWORKS = {
       const url = linkOf(p, "x"), tags = p.tags.slice(0, 2).map(t => "#" + t).join(" ");
       // the text, then the link, then the hashtags when they fit
       const body = fit([p.head, p.line, ""], 280 - 24);
-      const text = body + "\n" + url + (graphemes(body) + 24 + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
+      // then the other store's line and link (Buffer shortens both links with buff.ly), when they fit
+      const also = alsoOf(p), more = also ? "\n\n" + also + "\n" + withUtm(p.other.url, "x") : "", moreLen = also ? 2 + graphemes(also) + 1 + 23 : 0;
+      const room = graphemes(body) + 24 + (moreLen && graphemes(body) + 24 + moreLen <= 280 ? moreLen : 0);
+      const text = body + "\n" + url + (room > graphemes(body) + 24 ? more : "") + (room + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
       let id;
       if (env.BUFFER_API_KEY && env.BUFFER_X_CHANNEL_ID) id = await viaBuffer(env.BUFFER_X_CHANNEL_ID, text, p.card || p.image || p.hero ? pic(p, 1600, "wide") : "", p.title);
       else id = await viaX(text);
