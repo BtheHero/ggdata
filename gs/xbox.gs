@@ -248,7 +248,11 @@ function exportUS_() {
         if (product.productId && product.hasAddOns) ADDON_GAMES.push([product.productId, product.title || "", product.ratingCount || 0]);
         if (product.productId) { const d = descText_(product.shortDescription, product.description); if (d) DESCS[String(product.productId).toUpperCase()] = d; }
         notePasses_(product);
-        // No purchase offer = bundle component or Game Pass-only listing, so skip it
+        // No purchase offer = bundle component or Game Pass-only listing, so skip it; a game that can't be bought
+        // yet may be one just announced (saveAnnounced_)
+        if (!purchase && product.productId && product.productKind === "Game" && !(product.includedWithPassesProductIds || []).length)
+          NO_OFFER.push([String(product.productId).toUpperCase(), product.title || "", xPub_(product.publisherName) || "", coverOf_(product) || "", rank,
+                         pcOnly_(product) ? 1 : 0, pickSquare_(product) || ""]);
         if (purchase) catalog.push([
           product.productId || "", product.title || "", xPub_(product.publisherName) || "",
           price, msrp, purchase?.currency || "", shortImg_(coverOf_(product)), rank
@@ -336,6 +340,7 @@ function exportUS_() {
     "xbox_catalog.json", "CATALOG_FILE_ID"
   );
   Logger.log("Catalog saved: " + catalog.length + " games, " + catFile.getUrl());
+  try { saveAnnounced_(catalog); } catch (e) { Logger.log("Announced games failed: " + e.message); }
 
   try {
     buildHome_(catalog, dated, gamePass, games);
@@ -351,6 +356,8 @@ let SALE_ART = {};
 // Store ratings of every game, [average out of 5, number of ratings], read while crawling.
 // The home page uses the number to tell well-known games from obscure ones.
 let RATINGS = {};
+// Games the browse list shows without anything to buy: [id, title, publisher, cover, rank, pc, square art] (saveAnnounced_)
+let NO_OFFER = [];
 let DESCS = {};         // product id -> the start of its store description
 // A store description as plain text, at most DESC_MAX characters (cut at a sentence or word). Editions often start
 // with a list of what they include ("The Deluxe Edition includes: • …"): that list is left out when the description
@@ -843,6 +850,63 @@ function lookupProducts_(ids, noEditions) {
     });
   }
   return out;
+}
+
+// ---------- Announced games ----------
+// A game announced in the store (Judas, BioShock, GTA VI) can only be wishlisted until its pre-orders open: the browse list
+// shows it without a price, so the full game list (which search reads) leaves it out. Those games are saved on their own
+// in xbox_announced.json, for search only: the other jobs read the full list and would take a game without a price for free.
+//   rows: [id, title, publisher, cover, release ("YYYY-MM-DD", a year when only that is known, "" when not announced), rank, pc, square art]
+// The store also keeps the pages of games it stopped selling, without a price and often with the same "no date" as an
+// announced game (9998-12-30). They're told apart by their store ratings: a delisted game's are mostly old, an announced
+// game has none or got most of them in the last 30 days (GTA VI: 66,718 of 88,803; Forza Horizon 4: 86 of 2 million).
+// The games coming to Game Pass are announced games whatever their ratings.
+const ANN_EXTRAS = /\b(art ?book|soundtrack|digital extras|supporter (pack|bundle|edition)|insider|demo|playtest|test server)\b/i;
+const ANN_RECENT = 0.2;   // share of a no-date game's store ratings from the last 30 days, at least
+function saveAnnounced_(catalog) {
+  const sold = new Set(catalog.map(r => norm_(r[1])));   // (another listing of a game that is sold, under the same name)
+  const cands = NO_OFFER.filter(r => r[1] && !ANN_EXTRAS.test(r[1]) && !sold.has(norm_(r[1])));
+  if (!cands.length) return;
+  const coming = new Set(fetchSiglList_(GAME_PASS_COMING_LIST));
+  const info = {}, chunks = [];
+  for (let i = 0; i < cands.length; i += 20) chunks.push(cands.slice(i, i + 20).map(r => r[0]));
+  for (let i = 0; i < chunks.length; i += 8) {
+    let res = [];
+    try {
+      res = UrlFetchApp.fetchAll(chunks.slice(i, i + 8).map(c => ({ url: "https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=" + c.join(",") +
+        "&market=US&languages=en-US&MS-CV=DGU1mcuYo0WMMp%2BF.1", muteHttpExceptions: true })));
+    } catch (e) { Logger.log("Announced games lookup error: " + e.message); }
+    res.forEach(r => {
+      try {
+        (JSON.parse(r.getContentText()).Products || []).forEach(p => {
+          const mp = (p.MarketProperties && p.MarketProperties[0]) || {}, use = mp.UsageData || [];
+          const count = span => { const u = use.find(x => x.AggregateTimeSpan === span); return (u && u.RatingCount) || 0; };
+          const buy = (p.DisplaySkuAvailabilities || []).some(s => (s.Availabilities || []).some(a => (a.Actions || []).indexOf("Purchase") >= 0));
+          info[String(p.ProductId).toUpperCase()] = { date: String(mp.OriginalReleaseDate || "").slice(0, 10), buy: buy, month: count("30Days"), all: count("AllTime") };
+        });
+      } catch (e) {}
+    });
+    Utilities.sleep(200);
+  }
+  // most lookups failed: keep the saved file
+  if (Object.keys(info).length < cands.length / 2) { Logger.log("Announced games: only " + Object.keys(info).length + " of " + cands.length + " looked up, keeping the saved file"); return; }
+  const today = new Date().toISOString().slice(0, 10), rows = [];
+  cands.forEach(r => {
+    const d = info[r[0]];
+    if (!d || d.buy) return;
+    const y = Number(d.date.slice(0, 4));
+    let rel;
+    if (y >= 2000 && y < 2100) {
+      if (d.date <= today) return;   // out already: a game the store stopped selling
+      rel = /-12-31$/.test(d.date) ? String(y) : d.date;   // (Dec 31: only the year is known)
+    } else {
+      if (d.all && d.month / d.all < ANN_RECENT && !coming.has(r[0])) return;
+      rel = "";
+    }
+    rows.push([r[0], r[1], r[2], r[3], rel, r[4], r[5], r[6]]);
+  });
+  const file = saveJsonToDrive_({ updatedAt: new Date().toISOString(), count: rows.length, games: rows }, "xbox_announced.json", "XANNOUNCED_FILE_ID");
+  Logger.log("Announced games saved: " + rows.length + " of " + cands.length + " without a price " + file.getUrl());
 }
 
 // Builds xbox_home.json: popular, upcoming, recently released, Game Pass coming / added.
