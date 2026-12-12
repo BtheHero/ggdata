@@ -18,6 +18,9 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `run.js`: runs one job (`node run.js xbox`, `node run.js media`). The Xbox job also looks up, in each region's own store,
   the prices its browse list leaves out (`xbox_gaps_<code>.json`, merged into the region's price file, with `na`: games not
   sold there) and keeps each region's price history (`rhist/<xbox|ps>-<code>.json`) for the game pages
+- `xbox_announced.json` (`gs/xbox.gs` saveAnnounced_): games announced in the Xbox store that can't be bought or pre-ordered yet
+  (no price: only wishlisted), for the site's search. Kept out of `xbox_catalog.json`, which the other jobs read as games for sale.
+  Games the store stopped selling look the same; they're left out by their store ratings (mostly old ones)
 - `jobs/ps-editions.js`: PlayStation regional prices, edition by edition. Every game page and deal gets the price of the
   same edition in each region's store (a PS4 game never gets its PS5 remaster's price), or is listed as not sold there
   (`na`); never the US price converted. Each region's editions are kept in `psed/<code>.json`, looked up a part at a time
