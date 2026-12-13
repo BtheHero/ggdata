@@ -8,7 +8,7 @@
 // Each person gets at most one email and one notification a run, listing everything new. A game is only mentioned again
 // when its price drops further, or after its sale ended and a new one started (data/alerts_sent.json remembers).
 //
-// Secrets: SOURCE_API (or ALERTS_API + SITE_URL), ALERT_KEY, RESEND_API_KEY (email), VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (push),
+// Secrets: SOURCE_API (or ALERTS_API + SITE_URL), ALERT_KEY, RESEND_API_KEY (email; BREVO_API_KEY when Resend's allowance runs out), VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (push),
 // FCM_SERVICE_ACCOUNT (the app's notifications: the Firebase project's service account key, the whole JSON file).
 // ALERTS_DRY=1: logs what would be sent and sends nothing.
 const fs = require("fs"), path = require("path");
@@ -50,6 +50,37 @@ function inRegion(id, x, code) {
 }
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Emails go through Resend; once Resend says its daily or monthly allowance is used up (free plan: 100 a day,
+// 3,000 a month), the rest of the run goes through Brevo (BREVO_API_KEY; free plan: 300 a day), so people over
+// Resend's allowance still get their alert. Both need the site's domain verified as a sender.
+const RESEND = process.env.RESEND_API_KEY, BREVO = process.env.BREVO_API_KEY;
+let resendSpent = !RESEND;
+const canMail = !!(RESEND || BREVO);
+async function brevoSend(m) {
+  const f = /^(.*?)\s*<([^>]+)>$/.exec(FROM()) || [, "", FROM()];
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", { method: "POST", headers: { "api-key": BREVO, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ sender: { name: f[1] || undefined, email: f[2] }, to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, headers: m.headers }) });
+  if (res.ok) return true;
+  console.log("Email failed (Brevo " + res.status + "): " + (await res.text()).slice(0, 200));
+  return false;
+}
+// one email: {to, subject, html, headers}; true when a service took it
+async function sendMail(m) {
+  for (let tries = 0; !resendSpent && tries < 3; tries++) {
+    const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + RESEND, "Content-Type": "application/json" },
+      body: JSON.stringify({ from: FROM(), to: [m.to], subject: m.subject, html: m.html, headers: m.headers }) });
+    await sleep(600);   // Resend allows a few emails a second
+    if (res.ok) return true;
+    const text = await res.text();
+    // 429 is also Resend's per-second limit: wait and try again; only a used-up allowance moves the run to Brevo
+    if (res.status === 429 && /quota/i.test(text)) { console.log("Resend's allowance is used up: the rest of the run's emails go through " + (BREVO ? "Brevo" : "nothing (no BREVO_API_KEY)")); resendSpent = true; break; }
+    if (res.status === 429) { await sleep(1500); continue; }
+    console.log("Email failed (" + res.status + "): " + text.slice(0, 200));
+    return false;
+  }
+  return BREVO && resendSpent ? brevoSend(m) : false;
+}
 
 // ---------- the app's notifications (Firebase Cloud Messaging) ----------
 // A Google access token from the service account (a signed JWT exchanged at Google's token endpoint), then one
@@ -170,11 +201,7 @@ async function sendTests(u, info, region, mail, counts) {
         `<div style="background:#ffd166;border-radius:8px;padding:8px 10px;margin-bottom:12px;font-weight:700">Test ${kind === "sale" ? "wishlist sale alert" : kind === "target" ? "price alert" : "release alert"}: nothing has changed.</div>$1`);
       if (DRY) console.log("[dry] test email (" + kind + ") to " + u.test.email.replace(/^(.).*@/, "$1…@") + ": " + subject);
       else {
-        const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + mail, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: FROM(), to: [u.test.email], subject, html,
-            headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } }) });
-        if (res.ok) counts.emails++; else console.log("Test email failed (" + res.status + "): " + (await res.text()).slice(0, 200));
-        await sleep(600);
+        if (await sendMail({ to: u.test.email, subject, html, headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } })) counts.emails++;
       }
     }
     if (FCM) for (const t of u.test.fcm || []) {
@@ -200,7 +227,7 @@ async function main() {
     webpush.setVapidDetails("mailto:alerts@" + new URL(SITE).hostname, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
   }
   FCM = await fcmSetup().catch(e => { console.log("Firebase setup failed: " + e.message); return null; });
-  const mail = process.env.RESEND_API_KEY;
+  const mail = canMail;
   let emails = 0, pushes = 0, apps = 0, people = 0;
   const gone = [], goneFcm = [], tested = [], tests = { emails: 0, apps: 0 };
   for (const u of feed.users || []) {
@@ -234,11 +261,7 @@ async function main() {
     if (u.email && mail) {
       if (DRY) { console.log("[dry] email (" + L.lang + ") to " + u.email.replace(/^(.).*@/, "$1…@") + ": " + subjectOf(L, list)); delivered = true; }
       else {
-        const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + mail, "Content-Type": "application/json" },
-          body: JSON.stringify({ from: FROM(), to: [u.email], subject: subjectOf(L, list), html: emailHtml(L, u, list),
-            headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } }) });
-        if (res.ok) { emails++; delivered = true; } else console.log("Email failed (" + res.status + "): " + (await res.text()).slice(0, 200));
-        await sleep(600);   // Resend allows a few emails a second
+        if (await sendMail({ to: u.email, subject: subjectOf(L, list), html: emailHtml(L, u, list), headers: { "List-Unsubscribe": `<${unsubUrl(L, u)}>` } })) { emails++; delivered = true; }
       }
     }
     const a = list[0], note = {
