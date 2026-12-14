@@ -198,8 +198,8 @@ const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: 
 //   different prices: "#MortalKombat11 is $5.99 on PlayStation (90% off)." / "PS: <link>" / "Xbox ($8.99): <link>" (the
 //                     cheaper store first; editions named when they differ: "Xbox ($31.99, Deluxe Edition): <link>").
 //                     Without links: "Xbox: $8.99 (85% off)"
-// then, after a blank line, the subscriptions it's in on either store, in the same order: "Also on PS Plus Extra and
-// Game Pass Ultimate." The game's own hashtag stands for its name (the hashtags after it leave it out); the end date is left out.
+// then, after a blank line, the subscriptions it's in on either store, in the same order: "Also on PS+ Extra and
+// Game Pass Ultimate" The game's own hashtag stands for its name (the hashtags after it leave it out); the end date is left out.
 function bothOf(p, link) {
   const o = p.other;
   if (!o || !p.deal || (o.ends && !(Date.parse(o.ends) > Date.now()))) return null;
@@ -215,9 +215,21 @@ function bothOf(p, link) {
     : tag + " is " + money(a.price, a.currency) + " on " + PLAT[a.plat].name + " " + off(a) + ".";
   let line = link ? "\n" + label(a) + ": " + link(a.url) + "\n" + label(b) + (same ? "" : " (" + money(b.price, b.currency) + (b.edition ? ", " + b.edition : "") + ")") + ": " + link(b.url)
     : same ? "" : "\n" + PLAT[b.plat].name + ": " + money(b.price, b.currency) + " " + off(b);
-  const subs = [a.sub, b.sub].filter(Boolean);
-  if (subs.length) line += (line ? "\n\n" : "\n") + "Also on " + subs.join(" and ") + ".";
-  return { head, line, tagged: !!p.gameTag };
+  return { head, line: line + alsoOn([a.sub, b.sub], line), tagged: !!p.gameTag };
+}
+// the subscriptions line, after a blank line: "Also on PS+ Extra and Game Pass Ultimate"
+const alsoOn = (subs, before) => { subs = subs.filter(Boolean).map(x => x.replace(/^PS Plus\b/, "PS+")); return subs.length ? (before ? "\n\n" : "\n") + "Also on " + subs.join(" and ") : ""; };
+// A deal post's text, on one store or both (bothOf):
+//   "#MortalKombat11 is $5.99 on PlayStation (90% off)." / "" / "PS: <link>" / "" / "Also on PS+ Extra"
+// (no link line on Instagram and Pinterest; no end date). null for a post that isn't a deal (the franchise sale) or was
+// queued before deals carried their prices: those keep their own head and line.
+function dealLines(p, link) {
+  const both = bothOf(p, link);
+  if (both || !p.deal) return both;
+  const plat = p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
+  const line = link ? "\n" + (plat === "ps" ? "PS" : PLAT[plat].name) + ": " + link(p.url) : "";
+  return { head: (p.gameTag ? "#" + p.gameTag : name) + " is " + money(p.deal.price, p.deal.currency) + " on " + PLAT[plat].name + " (" + p.deal.pct + "% off).",
+    line: line + alsoOn([String(p.deal.sub || "").replace(/^Also available on |\.$/g, "")], line), tagged: !!p.gameTag };
 }
 
 // the post's hashtags: both stores' when it names both (Xbox's first, as in its text), else its store's
@@ -581,8 +593,8 @@ const NETWORKS = {
       const shown = [p.gameTag, "GameDeals"].concat(two ? ["Xbox", "PlayStation"] : [store === "ps" ? "PlayStation" : "Xbox"], ["Gaming"]).filter(Boolean);
       const hidden = (two ? ["XboxDeals", "PSDeals", "XboxSeriesX", "PS5"] : [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX"]).concat(["VideoGames", "GamingDeals"]);
       // on sale on both stores: both links in the text (shown without their https://, as Bluesky shows links)
-      const both = bothOf(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
-      const tail = (both ? shown.filter(t => t !== p.gameTag) : shown).map(t => "#" + t).join(" ");
+      const both = dealLines(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
+      const tail = (both && both.tagged ? shown.filter(t => t !== p.gameTag) : shown).map(t => "#" + t).join(" ");
       const text = fit(both ? [both.head, both.line, "\n" + tail] : [p.head, p.line, (p.noUtm ? "\n" : "") + tail], 300);   // a blank line before them after a list or links
       // hashtags and links as facets (byte offsets), so they're clickable
       const facets = [], enc = new TextEncoder(), at = (m, feature) => {
@@ -616,7 +628,7 @@ const NETWORKS = {
     ready: () => env.FB_PAGE_ID && env.FB_PAGE_TOKEN,
     async post(p) {
       // the post's link (short), then the hashtags; on sale on both stores, each store's link in the text
-      const both = bothOf(p, u => short(withUtm(u, "facebook"))), link = p.noUtm ? p.url : short(linkOf(p, "facebook"));
+      const both = dealLines(p, u => short(withUtm(u, "facebook"))), link = p.noUtm ? p.url : short(linkOf(p, "facebook"));
       const message = (both ? [both.head, both.line, "", tagsOf(p).map(t => "#" + t).join(" ")] : [p.head, p.line, link, "", p.tags.map(t => "#" + t).join(" ")])
         .filter((x, i, a) => x || i === a.length - 2).join("\n");
       // a franchise of more than 7 games: all its games, in two (or more) pictures in one post
@@ -644,7 +656,7 @@ const NETWORKS = {
     async post(p) {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
-      const both = bothOf(p, null);
+      const both = dealLines(p, null);
       const caption = [(both ? [both.head, both.line] : [p.head, p.line]).filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [both && both.tagged ? "" : p.gameTag].concat(tagsOf(p), ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
       const media = async fields => (await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
         body: new URLSearchParams(Object.assign(fields, { access_token: env.FB_PAGE_TOKEN })) }), "Instagram upload")).id;
@@ -682,7 +694,7 @@ const NETWORKS = {
     token: env.PINTEREST_REFRESH_TOKEN ? null : env.PINTEREST_ACCESS_TOKEN || null,
     async post(p) {
       if (!p.card && !p.image) throw new Error("Pinterest needs an image");
-      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : (b => (b ? [b.head, b.line] : [p.head, p.line]).filter(Boolean).join("\n"))(bothOf(p, null)) + "\n" + tagsOf(p).map(t => "#" + t).join(" ")).slice(0, 500);
+      const link = linkOf(p, "pinterest"), description = (p.pin ? p.pin.description : (b => (b ? [b.head, b.line] : [p.head, p.line]).filter(Boolean).join("\n"))(dealLines(p, null)) + "\n" + tagsOf(p).map(t => "#" + t).join(" ")).slice(0, 500);
       const title = (p.pin ? p.pin.title : p.title).slice(0, 100);
       // always 2:3 (1000×1500): the board shows pins side by side, and one of another size breaks its grid
       const image = p.card || p.poster || p.pics ? pic(p, 1000, "poster") : poster(p.image, 1000, 1500);
@@ -717,7 +729,7 @@ const NETWORKS = {
       const body = fit([p.head, p.line, ""], 280 - 24);
       let text = body + "\n" + url + (graphemes(body) + 24 + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
       // on sale on both stores: each store's link in the text (Buffer shortens them with buff.ly; X counts a link as 23)
-      const both = bothOf(p, u => withUtm(u, "x")), xlen = t => graphemes(t.replace(/https?:\/\/\S+/g, "x".repeat(23)));
+      const both = dealLines(p, u => withUtm(u, "x")), xlen = t => graphemes(t.replace(/https?:\/\/\S+/g, "x".repeat(23)));
       if (both) {
         const t = [both.head, both.line].join("\n");
         if (xlen(t) <= 280) text = t + (xlen(t) + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
