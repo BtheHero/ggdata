@@ -157,13 +157,14 @@ const dealText = (plat, name, price, cur, pct, ends) => name + " is " + money(pr
 // the subscription a game on sale is also in, by its lowest tier (a higher tier has it too): "Also available on Game
 // Pass Premium." (PC Game Pass left unsaid: Premium says enough), "Game Pass Ultimate/PC" when it's in Ultimate and PC
 // Game Pass but no lower tier, "PS Plus Extra." (Premium unsaid). "" when it's in none.
-function subLine(plat, tiers) {
+function subName(plat, tiers) {
   const t = new Set(tiers || []);
   let name = "";
   if (plat === "xbox") name = t.has("essential") ? "Essential" : t.has("premium") ? "Premium" : t.has("ultimate") ? (t.has("pc") ? "Ultimate/PC" : "Ultimate") : t.has("pc") ? "PC" : "";
   else name = t.has("psessential") ? "Essential" : t.has("psextra") ? "Extra" : t.has("pspremium") ? "Premium" : "";
-  return !name ? "" : "Also available on " + (name === "PC" ? "PC Game Pass" : (plat === "xbox" ? "Game Pass " : "PS Plus ") + name) + ".";
+  return !name ? "" : name === "PC" ? "PC Game Pass" : (plat === "xbox" ? "Game Pass " : "PS Plus ") + name;
 }
+const subLine = (plat, tiers) => { const n = subName(plat, tiers); return n ? "Also available on " + n + "." : ""; };
 // ---------- the same game on sale on the other store ----------
 // A deal post says so when the game (any edition of it: series.js editionKey) is on sale on the other store too, for at
 // least another day: "Also on sale on Xbox: $1.99 (90% off) until Dec 17.", naming the edition when it isn't the same
@@ -187,33 +188,36 @@ function otherDeal(plat, title) {
   if (!g) return null;
   const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(String(g.title).replace(/[™®©]/g, ""));
   return { plat: o, id: g.productId, price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
-    edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", url: pageUrl(o, g.productId, g.title) };
+    edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", url: pageUrl(o, g.productId, g.title), sub: subName(o, g.tiers) };
 }
 const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 // the post when the game is on sale on both stores (null when it isn't, or that sale has ended): its first line and the
 // rest, the links from link(url) (none on Instagram and Pinterest, whose posts can't carry them)
-//   same price:       "#Metro2033Redux is $1.99 on Xbox and PlayStation (90% off)." / "Xbox: <link>" / "PlayStation: <link>"
-//   different prices: "#ForzaHorizon5 is $23.99 on Xbox (60% off)." / "Xbox: <link>" and "PS ($31.99, Deluxe Edition): <link>" on
-//                     two lines (without links: "PlayStation: $31.99 (Deluxe Edition, 60% off)")
-// The game's own hashtag stands for its name (the hashtags after it leave it out); the subscription line stays.
+//   same price:       "#MortalKombat11 is $5.99 on PlayStation and Xbox (90% off)." / "PS: <link>" / "Xbox: <link>" (the
+//                     post's own store first)
+//   different prices: "#MortalKombat11 is $5.99 on PlayStation (90% off)." / "PS: <link>" / "Xbox ($8.99): <link>" (the
+//                     cheaper store first; editions named when they differ: "Xbox ($31.99, Deluxe Edition): <link>").
+//                     Without links: "Xbox: $8.99 (85% off)"
+// then, after a blank line, the subscriptions it's in on either store, in the same order: "Also on PS Plus Extra and
+// Game Pass Ultimate." The game's own hashtag stands for its name (the hashtags after it leave it out); the end date is left out.
 function bothOf(p, link) {
   const o = p.other;
   if (!o || !p.deal || (o.ends && !(Date.parse(o.ends) > Date.now()))) return null;
   const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""), tag = p.gameTag ? "#" + p.gameTag : name;
   const own = { plat: p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", price: p.deal.price, currency: p.deal.currency, pct: p.deal.pct, url: p.url,
-    edition: o.edition ? ((EDITION_NAME.exec(String(name).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase()) : "" };
-  const sides = [own, o].sort((a, b) => a.plat === "xbox" ? -1 : 1);   // Xbox first when they're alike
-  const sub = p.deal.sub ? "\n" + p.deal.sub : "";
-  if (own.price.toFixed(2) === o.price.toFixed(2)) {
-    const pct = own.pct === o.pct ? own.pct + "% off" : "up to " + Math.max(own.pct, o.pct) + "% off";
-    return { head: tag + " is " + money(own.price, own.currency) + " on Xbox and PlayStation (" + pct + ")." + sub,
-      line: link ? "\n" + sides.map(x => PLAT[x.plat].name + ": " + link(x.url)).join("\n\n") : "", tagged: !!p.gameTag };
-  }
-  const [lo, hi] = [own, o].sort((a, b) => a.price - b.price), off = x => "(" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)";
-  const short = x => x.plat === "ps" ? "PS" : PLAT[x.plat].name;   // (the link lines: "PS: <link>", "Xbox ($8.99): <link>")
-  return { head: tag + " is " + money(lo.price, lo.currency) + " on " + PLAT[lo.plat].name + " " + off(lo) + "." + sub,
-    line: link ? "\n" + short(lo) + ": " + link(lo.url) + "\n" + short(hi) + " (" + money(hi.price, hi.currency) + (hi.edition ? ", " + hi.edition : "") + "): " + link(hi.url)
-      : "\n" + PLAT[hi.plat].name + ": " + money(hi.price, hi.currency) + " " + off(hi), tagged: !!p.gameTag };
+    edition: o.edition ? ((EDITION_NAME.exec(String(name).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase()) : "",
+    sub: String(p.deal.sub || "").replace(/^Also available on |\.$/g, "") };
+  const same = own.price.toFixed(2) === o.price.toFixed(2);
+  const [a, b] = same ? [own, o] : [own, o].sort((x, y) => x.price - y.price);
+  const label = x => x.plat === "ps" ? "PS" : PLAT[x.plat].name, off = x => "(" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)";
+  const head = same ? tag + " is " + money(own.price, own.currency) + " on " + PLAT[a.plat].name + " and " + PLAT[b.plat].name + " (" +
+      (own.pct === o.pct ? own.pct + "% off" : "up to " + Math.max(own.pct, o.pct) + "% off") + ")."
+    : tag + " is " + money(a.price, a.currency) + " on " + PLAT[a.plat].name + " " + off(a) + ".";
+  let line = link ? "\n" + label(a) + ": " + link(a.url) + "\n" + label(b) + (same ? "" : " (" + money(b.price, b.currency) + (b.edition ? ", " + b.edition : "") + ")") + ": " + link(b.url)
+    : same ? "" : "\n" + PLAT[b.plat].name + ": " + money(b.price, b.currency) + " " + off(b);
+  const subs = [a.sub, b.sub].filter(Boolean);
+  if (subs.length) line += (line ? "\n\n" : "\n") + "Also on " + subs.join(" and ") + ".";
+  return { head, line, tagged: !!p.gameTag };
 }
 
 // the post's hashtags: both stores' when it names both (Xbox's first, as in its text), else its store's
