@@ -179,12 +179,14 @@ function otherDeal(plat, title) {
   if (!otherSales[o]) {   // the other store's games on sale, the cheapest edition of each
     otherSales[o] = {};
     (read(o + "_sales.json", {}).games || []).forEach(g => {
-      if (g.pc || !(g.price > 0) || !(g.msrp > g.price) || (g.saleEnds && Date.parse(g.saleEnds) < Date.now() + 864e5)) return;
+      // an upgrade or add-on is listed as a game too ("FINAL FANTASY VII REBIRTH Digital Deluxe Edition Upgrade", $3) and
+      // shares the game's key, so it would pass for its cheapest edition
+      if (g.pc || !(g.price > 0) || !(g.msrp > g.price) || (g.saleEnds && Date.parse(g.saleEnds) < Date.now() + 864e5) || ADDON_TITLE.test(g.title)) return;
       const k = editionKey(g.title);
       if (k && (!otherSales[o][k] || g.price < otherSales[o][k].price)) otherSales[o][k] = g;
     });
   }
-  const g = otherSales[o][editionKey(title)];
+  const g = ADDON_TITLE.test(title) ? null : otherSales[o][editionKey(title)];
   if (!g) return null;
   const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(String(g.title).replace(/[™®©]/g, ""));
   return { plat: o, id: g.productId, price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
