@@ -193,7 +193,8 @@ const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: 
 // the post when the game is on sale on both stores (null when it isn't, or that sale has ended): its first line and the
 // rest, the links from link(url) (none on Instagram and Pinterest, whose posts can't carry them)
 //   same price:       "#Metro2033Redux is $1.99 on Xbox and PlayStation (90% off)." / "Xbox: <link>" / "PlayStation: <link>"
-//   different prices: "#ForzaHorizon5 is $23.99 on Xbox (60% off)." <link> / "PlayStation: $31.99 (Deluxe Edition, 60% off)" <link>
+//   different prices: "#ForzaHorizon5 is $23.99 on Xbox (60% off)." / "Xbox: <link>" and "PS ($31.99, Deluxe Edition): <link>" on
+//                     two lines (without links: "PlayStation: $31.99 (Deluxe Edition, 60% off)")
 // The game's own hashtag stands for its name (the hashtags after it leave it out); the subscription line stays.
 function bothOf(p, link) {
   const o = p.other;
@@ -202,15 +203,17 @@ function bothOf(p, link) {
   const own = { plat: p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", price: p.deal.price, currency: p.deal.currency, pct: p.deal.pct, url: p.url,
     edition: o.edition ? ((EDITION_NAME.exec(String(name).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase()) : "" };
   const sides = [own, o].sort((a, b) => a.plat === "xbox" ? -1 : 1);   // Xbox first when they're alike
-  const sub = p.deal.sub ? "\n" + p.deal.sub : "", at = u => link ? "\n" + link(u) : "";
+  const sub = p.deal.sub ? "\n" + p.deal.sub : "";
   if (own.price.toFixed(2) === o.price.toFixed(2)) {
     const pct = own.pct === o.pct ? own.pct + "% off" : "up to " + Math.max(own.pct, o.pct) + "% off";
     return { head: tag + " is " + money(own.price, own.currency) + " on Xbox and PlayStation (" + pct + ")." + sub,
       line: link ? "\n" + sides.map(x => PLAT[x.plat].name + ": " + link(x.url)).join("\n\n") : "", tagged: !!p.gameTag };
   }
   const [lo, hi] = [own, o].sort((a, b) => a.price - b.price), off = x => "(" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)";
-  return { head: tag + " is " + money(lo.price, lo.currency) + " on " + PLAT[lo.plat].name + " " + off(lo) + "." + at(lo.url) + sub,
-    line: "\n" + PLAT[hi.plat].name + ": " + money(hi.price, hi.currency) + " " + off(hi) + at(hi.url), tagged: !!p.gameTag };
+  const short = x => x.plat === "ps" ? "PS" : PLAT[x.plat].name;   // (the link lines: "PS: <link>", "Xbox ($8.99): <link>")
+  return { head: tag + " is " + money(lo.price, lo.currency) + " on " + PLAT[lo.plat].name + " " + off(lo) + "." + sub,
+    line: link ? "\n" + short(lo) + ": " + link(lo.url) + "\n" + short(hi) + " (" + money(hi.price, hi.currency) + (hi.edition ? ", " + hi.edition : "") + "): " + link(hi.url)
+      : "\n" + PLAT[hi.plat].name + ": " + money(hi.price, hi.currency) + " " + off(hi), tagged: !!p.gameTag };
 }
 
 // the post's hashtags: both stores' when it names both (Xbox's first, as in its text), else its store's
