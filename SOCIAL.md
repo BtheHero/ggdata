@@ -26,7 +26,7 @@ Each network posts only once its secrets are set (GitHub: Settings → Secrets a
 
 **Test first**: add a repository *variable* (not a secret) `SOCIAL_DRY_RUN` = `1`. The runs then print what they would post in the "Post…" step's log and send nothing. Delete the variable to go live. You can try it straight away from the Actions tab: **Social franchise → Run workflow**. (The deal posts run only on the schedule, not on manual runs.)
 
-Images: each deal gets its own picture for each network, in that network's feed shape: the game's art filling the whole picture, with the store's logo (Xbox or PlayStation) on it; no site address, which makes the account look like a bot's (the discount is in the post's text). Drawn by `jobs/social-card.js deals` after each store run and served by the site at `/social-img/`:
+Images: each deal gets its own picture for each network, in that network's feed shape: the game's art filling the whole picture, with the store's logo (Xbox or PlayStation) on it, or both stores' logos side by side (Xbox first) when the post names both because the game is on sale on the other store too; no site address, which makes the account look like a bot's (the discount is in the post's text). Drawn by `jobs/social-card.js deals` after each store run and served by the site at `/social-img/`:
 
 | Network | Size | Ratio | Art |
 |---|---|---|---|
