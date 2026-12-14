@@ -111,6 +111,9 @@ async function portraitArt(plat, it) {
   if (xbNames[name]) return [fullImg(xbNames[name]), "the Xbox store's same game"];
   return ["", ""];
 }
+// the store logos on a deal's picture: both stores' (Xbox's first, as in the post's hashtags) when the post names both,
+// because the game is on sale on the other store too (jobs/social.js otherDeal and bothOf), else its own store's
+const logosOf = (plat, it) => it.other && it.deal && PLAT[it.other.plat] && !(it.other.ends && !(Date.parse(it.other.ends) > Date.now())) ? ["xbox", "ps"] : [plat];
 function dealHtml(plat, it, w, h, src, fit) {
   const P = PLAT[plat], s = Math.max(Math.min(w, h), w * .75),   // a landscape picture shows narrower than its width suggests: bigger marks
     r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
@@ -127,10 +130,11 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
 .plat{position:absolute;left:${r(.045)}px;top:${r(.045)}px;display:flex;align-items:center;padding:${r(.016)}px;
   border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);box-shadow:0 8px 26px rgba(0,0,0,.35)}
 .plat img{height:${r(.072)}px;width:auto;display:block}
+.plat i{width:1px;align-self:stretch;margin:${r(.012)}px ${r(.02)}px;background:rgba(255,255,255,.3)}
 </style></head><body>
 ${fit === "cover" ? "" : `<div class="bg"></div>`}<img class="art" src="${img}">
 <div class="sh t"></div><div class="sh b"></div>
-<div class="plat"><img src="${LOGO[plat]}" alt="${P.name}" onerror="this.parentNode.remove()"></div>
+<div class="plat">${logosOf(plat, it).map(k => `<img src="${LOGO[k]}" alt="${PLAT[k].name}" onerror="this.parentNode.remove()">`).join("<i></i>")}</div>
 </body></html>`;
 }
 
