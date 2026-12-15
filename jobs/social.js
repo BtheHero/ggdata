@@ -206,7 +206,7 @@ const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: 
 function bothOf(p, link) {
   const o = p.other;
   if (!o || !p.deal || (o.ends && !(Date.parse(o.ends) > Date.now()))) return null;
-  const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""), tag = p.gameTag ? "#" + p.gameTag : name;
+  const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""), tag = subjectOf(p, name);
   const own = { plat: p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", price: p.deal.price, currency: p.deal.currency, pct: p.deal.pct, url: p.url,
     edition: o.edition ? ((EDITION_NAME.exec(String(name).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase()) : "",
     sub: String(p.deal.sub || "").replace(/^Also available on |\.$/g, "") };
@@ -231,7 +231,7 @@ function dealLines(p, link) {
   if (both || !p.deal) return both;
   const plat = p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
   const line = link ? "\n" + (plat === "ps" ? "PS" : PLAT[plat].name) + ": " + link(p.url) : "";
-  return { head: (p.gameTag ? "#" + p.gameTag : name) + " is " + money(p.deal.price, p.deal.currency) + " on " + PLAT[plat].name + " (" + p.deal.pct + "% off).",
+  return { head: subjectOf(p, name) + " is " + money(p.deal.price, p.deal.currency) + " on " + PLAT[plat].name + " (" + p.deal.pct + "% off).",
     line: line + alsoOn([String(p.deal.sub || "").replace(/^Also available on |\.$/g, "")], line), tagged: !!p.gameTag };
 }
 
@@ -274,6 +274,25 @@ function gameTag(title) {
     .map(w => w.length > 3 && w === w.toUpperCase() && !/^[IVX]+$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w[0].toUpperCase() + w.slice(1)).join("");
   return tag.length >= 3 && tag.length <= 30 && /[A-Za-z]/.test(tag) ? tag : "";
 }
+// the games of a bundle of two or more ("Watch Dogs®1 + Watch Dogs®2 Standard Editions Bundle": WatchDogs1, WatchDogs2), by
+// their hashtags; null for one game, with or without extras ("Devil May Cry 5 Deluxe + Vergil", "... + Season Pass Bundle").
+// Another game of the same series, or a part named a bundle, is a game; gameTag alone would name only the first.
+function bundleTags(title) {
+  // each part without its edition words, which a bundle's title shortens or puts in the plural ("Standard Editions Bundle", "Leg. Edition")
+  const parts = String(title).replace(/[™®©]/g, "").split(/\s+\+\s+/)
+    .map(x => x.replace(/(\s+(standard|deluxe|digital|ultimate|premium|gold|complete|definitive|legendary|leg\.|special|goty|game of the year))*\s+(editions?|bundle)\b.*$/i, ""));
+  if (parts.length < 2) return null;
+  const tags = [gameTag(parts[0])], first = seriesOf(parts[0]), named = /\b(bundle|collection|editions)\b/i.test(title);
+  for (const x of parts.slice(1)) {
+    const t = gameTag(x);
+    if (!t || ADDON_TITLE.test(x) || tags.includes(t) || !(named || (first && seriesOf(x) === first))) return null;
+    tags.push(t);
+  }
+  return tags[0] ? tags : null;
+}
+// how a deal post names the game, at the start: its hashtag ("#HaloReach"), a bundle's games' ("The #WatchDogs1 +
+// #WatchDogs2 bundle"), else its name. A franchise post isn't a deal: it keeps its own text.
+const subjectOf = (p, name) => { const b = p.deal && bundleTags(name); return b ? "The " + b.map(t => "#" + t).join(" + ") + " bundle" : p.gameTag ? "#" + p.gameTag : name; };
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
