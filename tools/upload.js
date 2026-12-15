@@ -38,6 +38,13 @@ function remoteSums(prefixes) {
   });
   return sums;
 }
+// The site's /api passes the data files through as they are (reading and cleaning them cost more CPU than a request
+// gets), so the Xbox store's "no date" year (9998-12-31) is taken out here instead: none, as the site's pages expect
+const noEnds = f => {
+  if (!f.endsWith(".json")) return;
+  const s = fs.readFileSync(f, "utf8");
+  if (s.includes('"9998-12-')) fs.writeFileSync(f, s.replace(/"9998-12-\d\d[^"]*"/g, "null"));
+};
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return d; } };
 
 if (process.argv[2] === "snapshot") {
@@ -51,7 +58,7 @@ if (process.argv[2] === "snapshot") {
   // the changed files, staged with their paths, then one sync
   const stage = path.join(path.dirname(DATA), ".upload");
   fs.rmSync(stage, { recursive: true, force: true });
-  changed.forEach(f => { const to = path.join(stage, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(DATA, f), to); });
+  changed.forEach(f => { const to = path.join(stage, f); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(DATA, f), to); noEnds(to); });
   // the site's copies of the region price files that changed, or of every region of a store whose deals changed (staged only:
   // they aren't kept in data/, and the jobs don't download them): those that differ from the bucket's. A price file the bucket
   // has no newest copy of yet (markerOf), or no copy for the app (appSaleOf), gets them too, changed or not.
