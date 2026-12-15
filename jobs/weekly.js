@@ -4,7 +4,8 @@
 //       Monday to Sunday, UTC) 30 best deals by deal score. Each run adds today's deals to the week's list and keeps the
 //       30 best, so a deal stays listed after its sale ends (the page then says so), and last week's list is kept as it was.
 //   data/weekly/<xbox|ps>-index.json   {weeks: [{week, start, end, n, top}]}, newest first: the pages of past weeks.
-//   <xbox|ps>_home.json sections.weekly: the 15 best still on sale, for the home page row "Best deals this week".
+//   <xbox|ps>_home.json sections.weekly: the HOME_KEEP best on sale today, for the home page rows "The best deals right now"
+//       and "Best deals this week" (each shows 10 that are on sale in the visitor's region: see HOME_KEEP).
 //
 // Games only (no add-ons), one edition per game, at least 20% off, with a deal score (the exports work it out: gs/xbox.gs dealScore_).
 // node jobs/weekly.js xbox|ps
@@ -13,6 +14,9 @@ const DATA = path.resolve(process.env.DATA_DIR || "data");
 const plat = process.argv[2] === "ps" ? "ps" : "xbox";
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch (e) { return d; } };
 const KEEP = 30, MIN_PCT = 20;
+// The home rows show the 10 best that are discounted in the visitor's region too, and PlayStation's sales differ from region to
+// region: of 15, only 5 were on sale in Turkey. 40 leave every region enough (Xbox's sales are mostly the same everywhere).
+const HOME_KEEP = 40;
 const ADDON = /^(add-?on|add-on pack|map|level|costume|vehicle|character|item|episode|season pass|virtual currency|weapons?|track|avatar|theme|soundtrack|expansion|durable|consumable)$/i;
 const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
 
@@ -72,11 +76,16 @@ console.log("Weekly " + plat + " " + week + " (" + start + " to " + end + "): " 
 const home = read(plat + "_home.json", null);
 if (home && home.sections) {
   const SUB = plat === "ps" ? "psplus" : "gamepass";
-  home.sections.weekly = picked.filter(g => !(g.ends && Date.parse(g.ends) <= Date.now()) && today.some(t => t.id === g.id)).slice(0, 15).map(g => ({
-    id: g.id, key: g.key || (today.find(t => t.id === g.id) || {}).key, title: g.title, publisher: g.publisher, image: g.image, sq: g.sq, price: g.price, msrp: g.msrp, currency: g.currency,
+  const best = [], seen = new Set();
+  today.slice().sort((a, b) => b.ds - a.ds || (b.msrp - b.price) - (a.msrp - a.price)).forEach(g => {
+    const k = gameKey(g.title) || g.id;
+    if (best.length < HOME_KEEP && !seen.has(k)) { seen.add(k); best.push(g); }
+  });
+  home.sections.weekly = best.map(g => ({
+    id: g.id, key: g.key, title: g.title, publisher: g.publisher, image: g.image, sq: g.sq, price: g.price, msrp: g.msrp, currency: g.currency,
     gp: (g.subs || []).indexOf(SUB) >= 0, xs: (g.subs || []).filter(x => x !== SUB && x !== "gamepass" && x !== "psplus"), tiers: g.tiers || [],
     low: g.low, ds: g.ds, ends: g.ends, pc: !!g.pc, genres: g.genres || [], release: null, date: null
   }));
   fs.writeFileSync(path.join(DATA, plat + "_home.json"), JSON.stringify(home));
-  console.log("Home page row: " + home.sections.weekly.length + " of the week's best deals");
+  console.log("Home page rows: " + home.sections.weekly.length + " of today's best deals");
 }
