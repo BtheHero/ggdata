@@ -64,13 +64,38 @@ function attachAddOns_(games, extra, ps) {
   // when the game itself is there, even when it has more ratings.)
   const platOnly = t => String(t || "").replace(/[™®©]/g, "").replace(/\s*[([](pc|windows|xbox[^)\]]*|ps[45][^)\]]*)[)\]]\s*$/i, "")
     .replace(/\b(for )?(xbox one|xbox series x\|s|xbox series x|windows( 10)?|pc|ps4|ps5)\b/gi, " ");
-  const stdRank = (id, n) => { const t = games[id].t; return addOnName_(platOnly(t)) === n || /\bstandard\b/i.test(t) ? 0 : 1 + edRank_(t); };
+  // PlayStation: same-named games of different concepts are different games (the 1998 Resident Evil 2, re-released in 2025,
+  // and the 2019 remake): a family each ("name\u0001concept"). An add-on goes to the one whose products have its title
+  // code (UP0102-PPSA04288_00-…: the remake's), else to the best known; the classic had the remake's 11 add-ons.
+  const split = Object.create(null), codesOf = {};
+  const code = id => (/-((?:CUSA|PPSA)\d+)_/.exec(String(id || "")) || [])[1] || "";
+  if (ps) Object.keys(fam).forEach(n => {
+    const by = Object.create(null);
+    fam[n].forEach(id => { const c = games[id].cn || id; (by[c] = by[c] || []).push(id); });
+    const cs = Object.keys(by);
+    if (cs.length < 2) return;
+    delete fam[n];
+    split[n] = cs.map(c => {
+      const k = n + "\u0001" + c;
+      fam[k] = by[c];
+      fam[k].forEach(id => { famOf[id] = k; });
+      codesOf[k] = new Set(by[c].flatMap(id => [id, games[id].pi, games[id].pp].concat(games[id].pe || [])).map(code).filter(Boolean));
+      return k;
+    });
+  });
+  const pickFam = (n, id) => {
+    if (!split[n]) return n;
+    const c = code(id), hit = c && split[n].find(k => codesOf[k].has(c));
+    return hit || split[n].slice().sort((a, b) => Math.max.apply(null, fam[b].map(rc)) - Math.max.apply(null, fam[a].map(rc)))[0];
+  };
+  const stdRank = (id, n) => { n = n.split("\u0001")[0]; const t = games[id].t; return addOnName_(platOnly(t)) === n || /\bstandard\b/i.test(t) ? 0 : 1 + edRank_(t); };
   const winRank = id => /\b(windows|pc)\b/i.test(games[id].t) ? 1 : 0;
   const base = Object.create(null);
   Object.keys(fam).forEach(n => {
     base[n] = fam[n].slice().sort((a, b) => stdRank(a, n) - stdRank(b, n) || winRank(a) - winRank(b) || rc(b) - rc(a) || (games[a].m || 1e9) - (games[b].m || 1e9))[0];
     byName[n] = base[n];
   });
+  Object.keys(split).forEach(n => { byName[n] = base[pickFam(n, "")]; });   // (the name alone: the best known game's)
   // An add-on's link to its game (g.ao): [the game's page id, its title, how many store ratings the game has, its release date].
   // The ratings are the most of any of its editions (they can be on any one of them). The site reads the last two to
   // decide which add-on pages search engines are offered (lib/gamepage.js indexable in gtracker): an add-on of a game with
@@ -86,7 +111,7 @@ function attachAddOns_(games, extra, ps) {
     const words = addOnName_(title).split(" ");
     for (let k = words.length - 1; k >= 1; k--) {
       const n = words.slice(0, k).join(" ");
-      if (byName[n] && byName[n] !== id) return n;
+      if (byName[n] && byName[n] !== id) return pickFam(n, id);
     }
     return null;
   };
@@ -348,7 +373,10 @@ function addRelated_(games, ps) {
     eds.forEach(x => {
       // (a page the store doesn't sell, np, isn't an edition to buy: it showed as "Free". Mass Effect Legendary Edition
       // listed Mass Effect: Andromeda Deluxe Edition, a Game Pass entry, that way. Its own page still lists the others)
-      const others = eds.filter(y => y !== x && !y.g.np).sort((a, b) => (a.g.m || a.g.pr || 1e9) - (b.g.m || b.g.pr || 1e9) || b.pop - a.pop).slice(0, 10);
+      // (PlayStation: only products of the same concept, the store's own group of a game's editions. A same-named game of
+      // another concept is another game: the 1998 Resident Evil 2, re-released in 2025, read as an edition of the remake,
+      // "Resident Evil 2 · 2025"; so did "Big Adventure: Trip to Europe 2" and 3 to 9)
+      const others = eds.filter(y => y !== x && !y.g.np && !(ps && x.g.cn && y.g.cn && x.g.cn !== y.g.cn)).sort((a, b) => (a.g.m || a.g.pr || 1e9) - (b.g.m || b.g.pr || 1e9) || b.pop - a.pop).slice(0, 10);
       if (others.length) x.g.ed = others.map(y => [y.id, y.g.t, art(y.g), y.g.pr || 0, y.g.m || 0]);
     });
   });
@@ -966,6 +994,13 @@ function gamePagesFor_(pre) {
     const pcr = [];
     [g.ed, g.rl, g.inb].forEach(l => (Array.isArray(l) ? l : []).forEach(r => { const x = Array.isArray(r) && r[0]; if (x && games[x] && games[x].pc && !pcr.includes(x)) pcr.push(x); }));
     if (pcr.length) g.pcr = pcr; else delete g.pcr;
+  });
+  // a Metascore the scores job found wrong for a page (null: a same-named game's, or an older loose match): none, and not
+  // the one the saved page had either (keepGoodData_ in xbox.gs keeps a field a run left empty)
+  Object.keys(games).forEach(id => {
+    const g = games[id];
+    if (g.a || g.kd) return;
+    if ([id, g.pi, g.pp].some(x => x && scores[x] === null)) { delete g.mc; g.nomc = 1; }
   });
   // edl: what tells apart a page's editions that have the same name ("Star Wars Outlaws Gold Edition" on Xbox and on PC,
   // the two "Prey" of 2010 and 2017), the page's own included: {id: "PC" | "Xbox" | "PS4" | "PS5" | release year}. Only

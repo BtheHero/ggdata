@@ -45,9 +45,11 @@ function keepGoodData_(data, propKey) {
   const og = old.games || {}, ng = data.games || {}, on = Object.keys(og).length, nn = Object.keys(ng).length;
   if (on > 50 && nn < on * 0.7) { Logger.log(propKey + ": " + nn + " games instead of " + on + ", keeping the saved file"); return null; }
   Object.keys(ng).forEach(id => {
-    const o = og[id], g = ng[id];
+    const o = og[id], g = ng[id], nomc = g && g.nomc;
+    if (g) delete g.nomc;
     if (!o || !g || g.a) return;
-    KEEP_GAME_FIELDS.forEach(f => { if (empty(g[f]) && !empty(o[f])) g[f] = o[f]; });
+    // (nomc: the page's Metascore was found wrong this run, gamepages.gs: not the saved one either)
+    KEEP_GAME_FIELDS.forEach(f => { if (empty(g[f]) && !empty(o[f]) && !(f === "mc" && nomc)) g[f] = o[f]; });
   });
   return data;
 }
@@ -1552,6 +1554,22 @@ function fillScores() {
       if (wrong[k] || (s && s[1] && mcNums_(s[1]) !== mcNums_(cleanTitle_(title)))) { wrong[k] = 1; delete store[k]; map[id] = null; return; }   // null: replaces the saved one
       if (s && s[0] > 0) map[id] = [s[0], s[1]];
     });
+    // PlayStation: two games of the same name for the same console, of different concepts, are different games (the 1998
+    // Resident Evil 2, re-released in 2025, and the 2019 remake): a lookup by name can't tell which one Metacritic's is, so
+    // only the one with the most store ratings keeps it. (The same game's PS4 and PS5 versions, sometimes two concepts, both do.)
+    if (pre) {
+      const stars = psReadJson_("PS_RATINGS_FILE_ID", {}), byKey = {};
+      ((psReadJson_("PS_CATALOG_FILE_ID", { games: [] }) || {}).games || []).forEach(r => {
+        const gen = (/-(CUSA|PPSA)\d/.exec(r[13] || "") || [])[1], k = scoreKey_(r[1]);
+        if (gen && k) (byKey[k + "|" + gen] = byKey[k + "|" + gen] || []).push(r);
+      });
+      const n = r => Number(((stars[r[13]] || stars[r[0]]) || [])[1]) || 0;
+      Object.keys(byKey).forEach(k => {
+        const rows = byKey[k];
+        if (new Set(rows.map(r => r[0])).size < 2) return;
+        rows.sort((a, b) => n(b) - n(a)).slice(1).forEach(r => { map[r[0]] = null; if (r[13]) map[r[13]] = null; });
+      });
+    }
     // The rest of this store's full list: a game with no score of its own takes the same game's Metascore from the other store
     // (the scores are kept by title, whichever store the lookup was for), so an Xbox game without one gets PlayStation's and the other way round
     ((psReadJson_(pre + "CATALOG_FILE_ID", { games: [] }) || {}).games || []).forEach(r => {
