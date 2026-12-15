@@ -519,9 +519,11 @@ function fetchGamePassIds_() {
   return ids;
 }
 
+// Ultimate includes PC Game Pass, but Microsoft's Ultimate list holds only console games: a game in a PC list is in Ultimate too
+// (without this ~200 PC games, Halo: MCC and Stardew Valley among them, were left out of the site's Ultimate count)
 function tiersFor_(id) {
-  const k = String(id).toUpperCase();
-  return ["ultimate", "premium", "essential", "pc"].filter(t => GP_TIERS[t].has(k));
+  const k = String(id).toUpperCase(), pc = GP_TIERS.pc.has(k);
+  return ["ultimate", "premium", "essential", "pc"].filter(t => GP_TIERS[t].has(k) || (t === "ultimate" && pc));
 }
 
 // Adds genres, poster art, original release date and subscription tags to each game.
