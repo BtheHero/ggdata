@@ -12,7 +12,8 @@
 // of several back to back. SOCIAL_NOW=1 posts right away instead (the franchise sale's manual runs).
 //
 // What was posted is kept in data/social/<xbox|ps|franchise>-posted.json (uploaded with the other files), so a deal isn't
-// posted again on the next run. One file per job, so the Xbox and PlayStation runs can't overwrite each other's.
+// posted again on the next run. One file per job, so the Xbox and PlayStation runs can't overwrite each other's; each run
+// reads the other store's too, so a game isn't posted again from the other store.
 //
 // Each network posts only when its secrets are set; the others are skipped. SOCIAL_DRY_RUN=1 prints the posts and sends
 // nothing (and remembers nothing). Secrets (GitHub repository secrets), see SOCIAL.md:
@@ -41,7 +42,7 @@ const MIN_PCT = Number(env.SOCIAL_MIN_PCT || 75);       // a deal is posted with
 const MIN_MC = Number(env.SOCIAL_MIN_METASCORE || 83);  // …a Metascore of at least this…
 const MIN_RATINGS = Number(env.SOCIAL_MIN_RATINGS || 2000);   // …and at least this many ratings in the store
 const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 3));   // deals posted a day on each store (Xbox, PlayStation)
-const REPOST_DAYS = 15;   // a game is posted at most once every 15 days on each store
+const REPOST_DAYS = 15;   // a game is posted at most once every 15 days, on either store
 const MAX_AGE_YEARS = 10; // games released longer ago than this aren't posted: old catalog titles draw little interest…
 const POPULAR_MAX_AGE_YEARS = 15, POPULAR_RATINGS = 10000;   // …unless they're popular: this many store ratings, up to this old
 // a recent game (released at most this many years ago) among the week's top 5 deals is posted from a smaller discount
@@ -445,6 +446,10 @@ async function dealPosts(plat) {
   const room = Math.max(0, DAILY - waiting);
   console.log("Social " + plat + ": " + waiting + " waiting in the queue, room for " + room + " (" + DAILY + " a day)");
   const posted = read("social/" + plat + "-posted.json", {});
+  // the other store's picks too: a post names both stores when the game is on sale on both, so the same game picked by
+  // the other store's run a day later was a second post of the same deal (Resident Evil 2: PlayStation on Dec 14, Xbox
+  // on Dec 15). Its file is the one its last run uploaded (each run downloads every store's files).
+  const otherPosted = read("social/" + OTHER[plat] + "-posted.json", {});
   const cutoff = new Date(Date.now() - REPOST_DAYS * 864e5).toISOString().slice(0, 10);
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
   const sportsThisWeek = Object.keys(posted).filter(k => k.startsWith("sport:") && posted[k] > weekAgo).length;
@@ -468,6 +473,7 @@ async function dealPosts(plat) {
     if (g.pc) return false;   // PC-only games (Xbox's Windows-only titles) aren't console deals
     if (g.saleEnds && Date.parse(g.saleEnds) <= Date.now() + 6 * 3600e3) return false;   // not one about to end
     if ((posted[g.productId] || "") > cutoff || (posted["t:" + gameKey(g.title)] || "") > cutoff) return false;
+    if ((otherPosted["t:" + gameKey(g.title)] || "") > cutoff || (otherPosted["e:" + editionKey(g.title)] || "") > cutoff) return false;
     const pct = (1 - price / msrp) * 100;
     if (pct < Math.min(MIN_PCT, TOP_MIN_PCT, TREND_MIN_PCT)) return false;
     g.sport = SPORTS.test(g.title);
@@ -522,6 +528,7 @@ async function dealPosts(plat) {
   return {
     posts: picked.map(g => dealPost(plat, g)),
     remember: keys => { picked.filter(g => keys.includes(g.productId)).forEach(g => { posted[g.productId] = posted["t:" + gameKey(g.title)] = today();
+        posted["e:" + editionKey(g.title)] = today();   // the key both stores share (series.js), for the other store's runs
         if (g.pickedBy.sport) posted["sport:" + g.productId] = today(); });
       Object.keys(posted).forEach(k => { if (posted[k] < cutoff) delete posted[k]; });
       write("social/" + plat + "-posted.json", posted); }
@@ -881,8 +888,15 @@ async function next(nets) {
   // the franchise sale first (outside the deals' slots); else a deal, when a slot is due: from the store with the fewest posted today (the other
   // store than the last post's on a tie), its oldest waiting first. A store's deals beyond today's DAILY wait for tomorrow.
   let p = waiting.find(it => it.plat === "franchise");
+  // the games posted lately, by the key both stores share: a deal of a game the other store posted in the last
+  // REPOST_DAYS is dropped, for when both store runs picked it before either's pick was uploaded
+  const games = log.games || (log.games = {}), gameOf = it => editionKey(it.name || String(it.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""));
+  const dupe = it => { const g = it.deal && STORES.includes(it.plat) && games[gameOf(it)];
+    return !!g && g.plat !== it.plat && Date.now() - Date.parse(g.at) < REPOST_DAYS * 864e5; };
+  waiting.filter(dupe).forEach(it => { console.log("Dropped: " + it.title + " (posted on " + PLAT[games[gameOf(it)].plat].name + " " + games[gameOf(it)].at.slice(0, 10) + ")");
+    if (!DRY) sent[it.id] = now.toISOString(); });
   if (!p && deals.length < due) {
-    const ok = waiting.filter(it => STORES.includes(it.plat) && count(it.plat) < DAILY);
+    const ok = waiting.filter(it => STORES.includes(it.plat) && count(it.plat) < DAILY && !dupe(it));
     ok.sort((a, b) => count(a.plat) - count(b.plat) || (a.plat === log.lastPlat) - (b.plat === log.lastPlat) || a.queuedAt.localeCompare(b.queuedAt));
     p = ok[0];
   }
@@ -893,7 +907,9 @@ async function next(nets) {
   if (any) {   // all networks failed: the next one may go at the next run, and the slot isn't used up
     log.last = now.toISOString(); log.lastPlat = p.plat;
     if (STORES.includes(p.plat)) deals.push({ plat: p.plat, at: log.last });
+    if (p.deal && STORES.includes(p.plat)) games[gameOf(p)] = { plat: p.plat, at: log.last };
   }
+  Object.keys(games).forEach(k => { if (Date.parse(games[k].at) < Date.now() - REPOST_DAYS * 864e5) delete games[k]; });
   log.deals = deals;
   Object.keys(sent).forEach(k => { if (Date.parse(sent[k]) < Date.now() - 7 * 864e5) delete sent[k]; });
   write("social/sent.json", log);
