@@ -348,7 +348,10 @@ function addRelated_(games, ps) {
     eds.forEach(x => {
       // (a page the store doesn't sell, np, isn't an edition to buy: it showed as "Free". Mass Effect Legendary Edition
       // listed Mass Effect: Andromeda Deluxe Edition, a Game Pass entry, that way. Its own page still lists the others)
-      const others = eds.filter(y => y !== x && !y.g.np).sort((a, b) => (a.g.m || a.g.pr || 1e9) - (b.g.m || b.g.pr || 1e9) || b.pop - a.pop).slice(0, 10);
+      // (PlayStation: only products of the same concept, the store's own group of a game's editions. A same-named game of
+      // another concept is another game: the 1998 Resident Evil 2, re-released in 2025, read as an edition of the remake,
+      // "Resident Evil 2 · 2025"; so did "Big Adventure: Trip to Europe 2" and 3 to 9)
+      const others = eds.filter(y => y !== x && !y.g.np && !(ps && x.g.cn && y.g.cn && x.g.cn !== y.g.cn)).sort((a, b) => (a.g.m || a.g.pr || 1e9) - (b.g.m || b.g.pr || 1e9) || b.pop - a.pop).slice(0, 10);
       if (others.length) x.g.ed = others.map(y => [y.id, y.g.t, art(y.g), y.g.pr || 0, y.g.m || 0]);
     });
   });
