@@ -191,7 +191,7 @@ function otherDeal(plat, title) {
   if (!g) return null;
   const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(String(g.title).replace(/[™®©]/g, ""));
   return { plat: o, id: g.productId, price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
-    edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", url: pageUrl(o, g.productId, g.title), sub: subName(o, g.tiers) };
+    edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", title: g.title, url: pageUrl(o, g.productId, g.title), sub: subName(o, g.tiers) };
 }
 const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 // the post when the game is on sale on both stores (null when it isn't, or that sale has ended): its first line and the
@@ -204,13 +204,20 @@ const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: 
 // then, after a blank line, the subscriptions it's in on either store, in the same order: "Also on PS+ Extra and
 // Game Pass Ultimate" The game's own hashtag stands for its name (the hashtags after it leave it out); the end date is left out.
 function bothOf(p, link) {
-  const o = p.other;
+  let o = p.other;
   if (!o || !p.deal || (o.ends && !(Date.parse(o.ends) > Date.now()))) return null;
-  const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""), tag = subjectOf(p, name);
+  const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
+  // each store's edition ("" a plain one). The same on both: the subject names it ("#RedDeadRedemption2 Ultimate
+  // Edition"). Not the same: the subject is the game, and each store's edition is named with its price
+  const edOf = t => ((EDITION_NAME.exec(String(t).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase());
+  const ownEd = edOf(name), otherEd = o.title ? edOf(o.title) : o.edition || ownEd;   // (queued before titles were kept: "" was the same one)
+  const sameEd = otherEd === ownEd, tag = subjectOf(p, sameEd ? name : name.replace(/[™®©]/g, "").replace(EDITION_NAME, "").replace(/[\s:\-–—|,]+$/, ""));
   const own = { plat: p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", price: p.deal.price, currency: p.deal.currency, pct: p.deal.pct, url: p.url,
-    edition: o.edition ? ((EDITION_NAME.exec(String(name).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase()) : "",
-    sub: String(p.deal.sub || "").replace(/^Also available on |\.$/g, "") };
-  const same = own.price.toFixed(2) === o.price.toFixed(2);
+    edition: sameEd ? "" : ownEd || "Standard Edition", sub: String(p.deal.sub || "").replace(/^Also available on |\.$/g, "") };
+  o = { ...o, edition: sameEd ? "" : otherEd || "Standard Edition" };
+  // one price for both only when it's the same edition: "Digital Deluxe Edition is $39.99 on PlayStation and Xbox" would
+  // be wrong for a plain game on Xbox
+  const same = own.price.toFixed(2) === o.price.toFixed(2) && sameEd;
   const [a, b] = same ? [own, o] : [own, o].sort((x, y) => x.price - y.price);
   const label = x => x.plat === "ps" ? "PS" : PLAT[x.plat].name, off = x => "(" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)";
   const head = same ? tag + " is " + money(own.price, own.currency) + " on " + PLAT[a.plat].name + " and " + PLAT[b.plat].name + " (" +
@@ -218,7 +225,7 @@ function bothOf(p, link) {
     : tag + " is " + money(a.price, a.currency) + " on " + PLAT[a.plat].name + " " + off(a) + ".";
   let line = link ? "\n" + label(a) + ": " + link(a.url) + "\n" + label(b) + (same ? "" : " (" + money(b.price, b.currency) + (b.edition ? ", " + b.edition : "") + ")") + ": " + link(b.url)
     : same ? "" : "\n" + PLAT[b.plat].name + ": " + money(b.price, b.currency) + " " + off(b);
-  return { head, line: line + alsoOn([a.sub, b.sub], line), tagged: !!p.gameTag };
+  return { head, line: line + alsoOn([a.sub, b.sub], line), tagged: !!p.gameTag && head.includes("#" + p.gameTag) };
 }
 // the subscriptions line, after a blank line: "Also on PS+ Extra and Game Pass Ultimate"
 const alsoOn = (subs, before) => { subs = subs.filter(Boolean).map(x => x.replace(/^PS Plus\b/, "PS+")); return subs.length ? (before ? "\n\n" : "\n") + "Also on " + subs.join(" and ") : ""; };
@@ -232,7 +239,7 @@ function dealLines(p, link) {
   const plat = p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
   const line = link ? "\n" + (plat === "ps" ? "PS" : PLAT[plat].name) + ": " + link(p.url) : "";
   return { head: subjectOf(p, name) + " is " + money(p.deal.price, p.deal.currency) + " on " + PLAT[plat].name + " (" + p.deal.pct + "% off).",
-    line: line + alsoOn([String(p.deal.sub || "").replace(/^Also available on |\.$/g, "")], line), tagged: !!p.gameTag };
+    line: line + alsoOn([String(p.deal.sub || "").replace(/^Also available on |\.$/g, "")], line), tagged: !!p.gameTag && subjectOf(p, name).includes("#" + p.gameTag) };
 }
 
 // the post's hashtags: both stores' when it names both (Xbox's first, as in its text), else its store's
@@ -292,7 +299,19 @@ function bundleTags(title) {
 }
 // how a deal post names the game, at the start: its hashtag ("#HaloReach"), a bundle's games' ("The #WatchDogs1 +
 // #WatchDogs2 bundle"), else its name. A franchise post isn't a deal: it keeps its own text.
-const subjectOf = (p, name) => { const b = p.deal && bundleTags(name); return b ? "The " + b.map(t => "#" + t).join(" + ") + " bundle" : p.gameTag ? "#" + p.gameTag : name; };
+// The hashtag leaves out edition words, so what the name has after it follows it ("#MarvelsSpiderMan2 Digital Deluxe
+// Edition": the deal is for that edition, not the game); a publisher's name before it can go ("#RainbowSixSiege"). When
+// the hashtag isn't one piece of the name (words left out in the middle), the name itself.
+const tagNorm = t => String(t).normalize("NFKD").replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+function withTag(tag, name) {
+  const n = String(name).replace(/[™®©]/g, "").replace(/\s*\((xbox[^)]*|ps[45][^)]*|pc|windows)\)\s*$/i, "").trim(), i = tagNorm(n).indexOf(tagNorm(tag));
+  if (i < 0) return n;
+  let j = 0;
+  while (j < n.length && tagNorm(n.slice(0, j)).length < i + tag.length) j++;
+  const rest = n.slice(j).replace(/^[\s:\-–—|,]+/, "").trim();
+  return "#" + tag + (rest ? " " + rest : "");
+}
+const subjectOf = (p, name) => { const b = p.deal && bundleTags(name); return b ? "The " + b.map(t => "#" + t).join(" + ") + " bundle" : p.gameTag ? withTag(p.gameTag, name) : name; };
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
