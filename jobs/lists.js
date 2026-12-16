@@ -255,8 +255,8 @@ const PUB_ROWS = [["xbox", "Xbox Game Studios", ["xbox", "microsoft", "xbox live
   ["bandainamco", "Bandai Namco", ["bandai namco", "namco bandai", "namco", "namco hometek"]],
   ["sony", "PlayStation Studios", ["sony", "playstation", "sony interactive", "playstation publishing", "playstation mobile"]],
   ["sega", "SEGA", ["sega", "atlus"]], ["konami", "Konami", ["konami", "konami digital"]],
-  // (CD Projekt Red is CD Projekt's own studio: the stores name either)
-  ["cdprojekt", "CD Projekt", ["cd projekt", "cd projekt red"]]];
+  // (the stores name it CD Projekt Red, and on older games CD Projekt)
+  ["cdprojekt", "CD Projekt Red", ["cd projekt", "cd projekt red"]]];
 // A game of the row's names: a joint publisher ("SEGA/ATLUS", "id Software, Bethesda Softworks") counts for each of them
 const ofRow = (g, keys) => keys.includes(pubKey(g.p)) || String(g.p || "").split(/[\/,]/).some(n => keys.includes(pubKey(n)));
 const pubsale = [];
