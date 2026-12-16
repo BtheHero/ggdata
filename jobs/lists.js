@@ -15,7 +15,7 @@
 //   data/<xbox|ps>_best_<year>.json   {year, updatedAt, games}: the year's 50 best games by Metascore (released on this
 //                 store that year, one per game, as its standard edition; the other store's Metascore when this one has none). Updated through the year and in January (late reviews); then it's kept as it is.
 //   data/<xbox|ps>_xref.json   {g: {game: [Metascore, first release]}}: read by the other store's lists (best of the year)
-//   <xbox|ps>_home.json sections.pubsale: a row for each big publisher (PUB_ROWS) with more than PUB_MIN games on sale
+//   <xbox|ps>_home.json sections.pubsale: a row for each big publisher (PUB_ROWS) with PUB_MIN or more games on sale
 //                 (id: its publisher page, "row-<key>" in <xbox|ps>_pubgames.json);
 //                 sections.acclaimed: the acclaimed studios' upcoming games (the same as the lists'), for the home page's row;
 //                 sections.psadded (PlayStation): the newest PS Plus additions, for the both-stores home page.
@@ -27,7 +27,7 @@ const plat = process.argv[2] === "ps" ? "ps" : "xbox", PS = plat === "ps";
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch (e) { return d; } };
 const write = (f, d) => { fs.mkdirSync(path.dirname(path.join(DATA, f)), { recursive: true }); fs.writeFileSync(path.join(DATA, f), JSON.stringify(d)); };
 const DAY = 864e5, NOW = Date.now();
-const RECENT_DAYS = 14, MONTH_DAYS = 30, MONTH_N = 200, BEST_N = 50, META_N = 1200, FREE_N = 80, UPCOMING_N = 600, PUB_MIN = 14, PSPLUS_NEW_DAYS = 45;
+const RECENT_DAYS = 14, MONTH_DAYS = 30, MONTH_N = 200, BEST_N = 50, META_N = 1200, FREE_N = 80, UPCOMING_N = 600, PUB_MIN = 10, PSPLUS_NEW_DAYS = 45;
 const SHARDS = 64;
 
 // ---------- the games (the game pages' files) ----------
@@ -65,7 +65,7 @@ const clean = e => { Object.keys(e).forEach(k => { if (e[k] === undefined || e[k
 const { editionKey } = require("./series.js");
 // The same publisher however the store spells it (site.js pubKey: the same rule)
 const pubKey = p => String(p || "").toLowerCase().normalize("NFKD").replace(/[™®©]/g, "").replace(/[^a-z0-9& ]+/g, " ")
-  .replace(/\b(inc|incorporated|ltd|limited|llc|l l c|co|corp|corporation|gmbh|s a|sa|sas|srl|ab|plc|pty|kk|k k|of america|america|europe|usa|us|uk|japan|holdings)\b/g, " ")
+  .replace(/\b(u s a|s a s|inc|incorporated|ltd|limited|llc|l l c|co|corp|corporation|gmbh|s a|sa|sas|srl|ab|plc|pty|kk|k k|of america|america|europe|usa|us|uk|japan|holdings)\b/g, " ")
   .replace(/\s+/g, " ").trim()
   .replace(/^(.+?)(\s(entertainment|games|game|studios|studio|interactive|publishing|software|softworks|digital|media|productions))+$/, "$1");
 
@@ -245,21 +245,28 @@ Object.keys(pubGames).forEach(k => { const p = pubGames[k]; p.name = Object.keys
 if (!PS && byName.xbox) byName.microsoft = byName.xbox;
 
 // ---------- publisher rows on the home page ----------
-// The big publishers (names as the stores spell them, by pubKey); a row when more than PUB_MIN of their games are on sale,
+// The big publishers (names as the stores spell them, by pubKey); a row when PUB_MIN or more of their games are on sale,
 // most store ratings first
-const PUB_ROWS = [["xbox", "Xbox Game Studios", ["xbox", "microsoft"]], ["activision", "Activision", ["activision", "activision blizzard"]],
-  ["bethesda", "Bethesda", ["bethesda"]], ["ubisoft", "Ubisoft", ["ubisoft"]], ["ea", "EA", ["electronic arts", "ea", "ea swiss sarl"]], ["2k", "2K", ["2k"]],
-  ["rockstar", "Rockstar Games", ["rockstar"]], ["capcom", "Capcom", ["capcom"]], ["squareenix", "Square Enix", ["square enix"]],
-  ["bandainamco", "Bandai Namco", ["bandai namco"]], ["sony", "PlayStation Studios", ["sony", "playstation", "sony interactive", "playstation publishing", "playstation mobile"]],
-  ["sega", "SEGA", ["sega", "atlus"]], ["konami", "Konami", ["konami", "konami digital"]]];
+const PUB_ROWS = [["xbox", "Xbox Game Studios", ["xbox", "microsoft", "xbox live arcade", "mojang", "rare"]],
+  // (Blizzard is its own: it publishes apart from Activision)
+  ["activision", "Activision", ["activision", "activision blizzard"]], ["blizzard", "Blizzard", ["blizzard"]],
+  ["bethesda", "Bethesda", ["bethesda", "id"]], ["ubisoft", "Ubisoft", ["ubisoft"]], ["ea", "EA", ["electronic arts", "ea", "ea swiss sarl", "ea sports"]],
+  ["2k", "2K", ["2k", "2k play"]], ["rockstar", "Rockstar Games", ["rockstar"]], ["capcom", "Capcom", ["capcom"]], ["squareenix", "Square Enix", ["square enix"]],
+  ["bandainamco", "Bandai Namco", ["bandai namco", "namco bandai", "namco", "namco hometek"]],
+  ["sony", "PlayStation Studios", ["sony", "playstation", "sony interactive", "playstation publishing", "playstation mobile"]],
+  ["sega", "SEGA", ["sega", "atlus"]], ["konami", "Konami", ["konami", "konami digital"]],
+  // (the stores name it CD Projekt Red, and on older games CD Projekt)
+  ["cdprojekt", "CD Projekt Red", ["cd projekt", "cd projekt red"]]];
+// A game of the row's names: a joint publisher ("SEGA/ATLUS", "id Software, Bethesda Softworks") counts for each of them
+const ofRow = (g, keys) => keys.includes(pubKey(g.p)) || String(g.p || "").split(/[\/,]/).some(n => keys.includes(pubKey(n)));
 const pubsale = [];
 PUB_ROWS.forEach(([key, name, keys]) => {
-  const list = mains.filter(id => { const g = games[id]; return keys.includes(pubKey(g.p)) && Number(g.pr) > 0 && Number(g.m) > Number(g.pr) && !(g.e && Date.parse(g.e) <= NOW); });
-  if (list.length <= PUB_MIN) return;
+  const list = mains.filter(id => { const g = games[id]; return ofRow(g, keys) && Number(g.pr) > 0 && Number(g.m) > Number(g.pr) && !(g.e && Date.parse(g.e) <= NOW); });
+  if (list.length < PUB_MIN) return;
   // its publisher page: every game of the row's names (a big publisher is several of the store's publishers: two Square
   // Enix ids, Microsoft Studios and Xbox Game Studios...), saved with the publishers' games as "row-<key>" (pubKey keys
   // have no "-")
-  pubGames["row-" + key] = { name, ids: ids.filter(id => { const g = games[id]; return g && !g.a && g.t && keys.includes(pubKey(g.p)); }) };
+  pubGames["row-" + key] = { name, ids: ids.filter(id => { const g = games[id]; return g && !g.a && g.t && ofRow(g, keys); }) };
   pubsale.push({ key, name, id: "row-" + key, pub: Object.keys(list.reduce((m, id) => { m[games[id].p] = 1; return m; }, {}))[0], n: list.length,
                  games: list.sort((a, b) => rc(b) - rc(a)).slice(0, 20).map(id => clean(entry(id, games[id]))) });
 });
