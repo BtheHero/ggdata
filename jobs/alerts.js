@@ -228,7 +228,7 @@ async function main() {
   }
   FCM = await fcmSetup().catch(e => { console.log("Firebase setup failed: " + e.message); return null; });
   const mail = canMail;
-  let emails = 0, pushes = 0, apps = 0, people = 0;
+  let emails = 0, pushes = 0, apps = 0, people = 0, games = 0;
   const gone = [], goneFcm = [], tested = [], tests = { emails: 0, apps: 0 };
   for (const u of feed.users || []) {
     const mine = sent[u.uid] || {}, wish = new Set(u.wish || []), targets = u.targets || {};
@@ -283,10 +283,13 @@ async function main() {
         catch (e) { if (e.statusCode === 404 || e.statusCode === 410) gone.push(s.endpoint); else console.log("Push failed: " + (e.statusCode || e.message)); }
       }
     }
-    if (delivered) { list.forEach(i => { mine[i.id] = { p: i.x.price, d: today }; if (i.x.currency && i.x.currency !== "USD") mine[i.id].c = i.x.currency; }); people++; }
+    if (delivered) { list.forEach(i => { mine[i.id] = { p: i.x.price, d: today }; if (i.x.currency && i.x.currency !== "USD") mine[i.id].c = i.x.currency; }); people++; games += list.length; }
     if (Object.keys(mine).length) sent[u.uid] = mine; else delete sent[u.uid];
   }
   if (tested.length && !DRY) await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_tested", key: process.env.ALERT_KEY, tests: tested }) }).catch(() => {});
+  // the run's numbers, added up by day on the site for its /stats page (test notifications left out)
+  if (!DRY) await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_log", key: process.env.ALERT_KEY, day: today, people, games, emails, pushes, apps }) })
+    .catch(e => console.log("Couldn't record the run's numbers on the site: " + e.message));
   if (tested.length) console.log("Test notifications: " + tested.length + " people, " + tests.emails + " emails, " + tests.apps + " app notifications");
   if ((gone.length || goneFcm.length) && !DRY) await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_gone", key: process.env.ALERT_KEY, endpoints: gone, fcm: goneFcm }) }).catch(() => {});
   // people no longer in the list (alerts off, account deleted): forgotten
