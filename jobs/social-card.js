@@ -25,7 +25,8 @@ const PLAT = {
 };
 // one deal: the game's art filling the picture, with the store's logo (no name) on it; no site address, which makes it
 // look like a bot's post (the discount is in the post's text).
-// fit "cover": the art fills it all (cropped to the shape); "frame": the whole art on a blurred copy of itself (a
+// fit "cover": the art fills it all (cropped to the shape; a portrait picture (Instagram, Pinterest) keeps the art's top, its
+// sides edge to edge, and only the bottom is cut, where the title isn't); "frame": the whole art on a blurred copy of itself (a
 // portrait poster on a wide picture, when the game has no wide art)
 // a deal's 16:9 art when its queue item has none: the media job (jobs/media.js, once a day) may have found it since
 // the deal was queued. Its hero art, else its first screenshot; PlayStation media is kept by the game's catalog id, else
@@ -123,7 +124,7 @@ function dealHtml(plat, it, w, h, src, fit) {
 *{box-sizing:border-box;margin:0}
 body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;color:#fff;background:${P.bg};position:relative}
 .bg{position:absolute;inset:-80px;background:url("${img}") center/cover;filter:blur(40px) brightness(.5) saturate(1.25)}
-.art{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:${fit === "cover" ? "cover;object-position:center 30%" : "contain;filter:drop-shadow(0 20px 50px rgba(0,0,0,.6))"}}
+.art{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:${fit === "cover" ? "cover;object-position:center " + (h > w ? "top" : "30%") : "contain;filter:drop-shadow(0 20px 50px rgba(0,0,0,.6))"}}
 .sh{position:absolute;left:0;right:0;pointer-events:none}
 .sh.t{top:0;height:${r(.34)}px;background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,0))}
 .sh.b{bottom:0;height:${r(.3)}px;background:linear-gradient(0deg,rgba(0,0,0,.72),rgba(0,0,0,0))}
