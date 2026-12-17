@@ -70,6 +70,20 @@ Without the secret, or when Reddit refuses (it blocks some servers' addresses ou
 Links aren't clickable in Instagram captions, so Instagram posts say "Link in bio": put `https://gamedealtrack.com` in
 the profile. Instagram allows 100 API posts a day; this posts at most 7 (6 deals, and the franchise sale on Wednesdays).
 
+## Threads (free)
+
+1. A Threads account (Instagram → your profile → Threads). It can be the same account as Instagram.
+2. developers.facebook.com → My Apps → the app used for Facebook and Instagram → Add use case → **Access the Threads API**.
+   In its permissions, add `threads_basic` and `threads_content_publish`.
+3. Use cases → Access the Threads API → Settings → **Threads testers** → add the Threads account. Then in the Threads app:
+   Settings → Account → Website permissions → Invites → accept. (You're the app's admin: no app review is needed.)
+4. Same settings page → **User Token Generator** → Generate access token for that account. It lasts 60 days; the posting
+   job renews it each week and keeps the renewed one in R2 (`private/threads-token.json`), so it doesn't run out.
+5. Secret: `THREADS_TOKEN`. (`node tools/threads-setup.js` checks it, and swaps a short-lived one for a long-lived one.)
+
+Posts are a text post with the game page's link card, one hashtag (Threads makes only one a topic), and both stores'
+links when a game is on sale on both. If the job hasn't run for 60 days, the token runs out: make a new one (step 4).
+
 ## Pinterest (free)
 
 ### Through Buffer (recommended)

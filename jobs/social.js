@@ -1,4 +1,4 @@
-// Posts deals to social media: Bluesky, Facebook, Instagram, Pinterest and X (Twitter).
+// Posts deals to social media: Bluesky, Facebook, Instagram, Pinterest, Threads and X (Twitter).
 //
 //   node jobs/social.js deals xbox|ps   after each store run: the big deals on well-known, well-reviewed games (a deep
 //                                       discount, a high Metascore, many store ratings) and on games in the store's charts
@@ -22,6 +22,7 @@
 //   Instagram  IG_USER_ID (the Instagram business account linked to the Facebook page; uses FB_PAGE_TOKEN)
 //   Pinterest  BUFFER_API_KEY, BUFFER_PINTEREST_CHANNEL_ID (through Buffer; PINTEREST_BOARD_ID picks the board), or else
 //              PINTEREST_BOARD_ID, PINTEREST_APP_ID, PINTEREST_APP_SECRET, PINTEREST_REFRESH_TOKEN (or PINTEREST_ACCESS_TOKEN: ~30 days)
+//   Threads    THREADS_TOKEN (a long-lived token: lasts 60 days, renewed by this job; see SOCIAL.md)
 //   X          BUFFER_API_KEY, BUFFER_X_CHANNEL_ID (through Buffer), or else X's own API: X_API_KEY, X_API_SECRET,
 //              X_ACCESS_TOKEN, X_ACCESS_SECRET (paid per post). Either way at most X_DAILY_CAP posts a day
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
@@ -30,7 +31,7 @@ const DATA = path.resolve(process.env.DATA_DIR || "data");
 const env = Object.assign({}, process.env), DRY = env.SOCIAL_DRY_RUN === "1";
 // secrets pasted from a terminal can carry line breaks (a wrapped line), spaces or a note after them: keep just the value
 ["FB_PAGE_ID", "FB_PAGE_TOKEN", "IG_USER_ID", "BSKY_HANDLE", "PINTEREST_BOARD_ID", "PINTEREST_APP_ID", "PINTEREST_REFRESH_TOKEN",
- "PINTEREST_ACCESS_TOKEN", "BUFFER_API_KEY", "BUFFER_X_CHANNEL_ID", "BUFFER_PINTEREST_CHANNEL_ID", "X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET"].forEach(k => {
+ "PINTEREST_ACCESS_TOKEN", "BUFFER_API_KEY", "BUFFER_X_CHANNEL_ID", "BUFFER_PINTEREST_CHANNEL_ID", "X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET", "THREADS_USER_ID", "THREADS_TOKEN"].forEach(k => {
   if (env[k]) env[k] = env[k].replace(/\([^)]*\)/g, "").replace(/[\s"']+/g, "");
 });
 // a Meta Page token starts with "EAA": drop anything pasted before it (like the "FB_PAGE_TOKEN" label)
@@ -626,6 +627,33 @@ async function ok(res, what) {
   try { return JSON.parse(body); } catch (e) { return body; }
 }
 
+// Threads' token lasts 60 days and can only be renewed (for another 60) once it's a day old. The renewed one is kept in R2 at
+// private/threads-token.json (outside data/, which the site serves; the bucket isn't public), with a fingerprint of the
+// THREADS_TOKEN secret it came from: a new secret (a new token made by hand) takes over from it.
+let threadsCache = null;
+async function threadsToken() {
+  if (threadsCache) return threadsCache;
+  const KEY = "s3://ggdata/private/threads-token.json", tmp = path.join(require("os").tmpdir(), "threads-token.json");
+  const from = crypto.createHash("sha256").update(env.THREADS_TOKEN).digest("hex").slice(0, 16), cp = (a, b) =>
+    require("child_process").execFileSync("aws", ["s3", "cp", a, b, "--endpoint-url", env.R2, "--only-show-errors"], { stdio: "pipe" });
+  let kept = null;
+  if (env.R2) try { cp(KEY, tmp); kept = JSON.parse(fs.readFileSync(tmp, "utf8")); } catch (e) {}
+  const cur = kept && kept.from === from && kept.token ? kept : { from, token: env.THREADS_TOKEN, at: 0 };
+  threadsCache = cur.token;
+  if (DRY || !env.R2 || Date.now() - (cur.at || 0) < 7 * 864e5) return threadsCache;   // renewed at most once a week
+  try {
+    const r = await ok(await fetch("https://graph.threads.net/refresh_access_token?" + new URLSearchParams({ grant_type: "th_refresh_token", access_token: cur.token })), "Threads token");
+    if (r.access_token) {
+      threadsCache = r.access_token;
+      fs.writeFileSync(tmp, JSON.stringify({ from, token: r.access_token, at: Date.now(), expires: Date.now() + (r.expires_in || 0) * 1000 }));
+      cp(tmp, KEY);
+      console.log("  Threads token renewed (" + Math.round((r.expires_in || 0) / 86400) + " days)");
+    }
+  } catch (e) { console.log("  Threads token not renewed (" + e.message + "): the current one until it runs out"); }
+  try { fs.unlinkSync(tmp); } catch (e) {}
+  return threadsCache;
+}
+
 const NETWORKS = {
   bluesky: {
     ready: () => env.BSKY_HANDLE && env.BSKY_APP_PASSWORD,
@@ -766,6 +794,28 @@ const NETWORKS = {
     }
   },
 
+  // Threads (graph.threads.net): a text post with the game page's link card, like Bluesky's. One hashtag at most: Threads
+  // makes only the first a topic, the others stay plain text
+  threads: {
+    ready: () => env.THREADS_TOKEN,
+    async post(p) {
+      const token = await threadsToken();
+      // the account's id, from the token (THREADS_USER_ID skips asking)
+      this.uid = this.uid || env.THREADS_USER_ID || (await ok(await fetch("https://graph.threads.net/v1.0/me?" + new URLSearchParams({ fields: "id", access_token: token })), "Threads account")).id;
+      const api = "https://graph.threads.net/v1.0/" + this.uid;
+      const both = dealLines(p, u => short(withUtm(u, "threads")).replace(/^https:\/\//, ""));
+      const tag = "#" + ((both && both.tagged ? "" : p.gameTag) || "GameDeals");
+      const text = fit(both ? [both.head, both.line, "\n" + tag] : [p.head, p.line, (p.list ? "\n" : "") + tag], 500);
+      const made = await ok(await fetch(api + "/threads", { method: "POST", body: new URLSearchParams({ media_type: "TEXT", text,
+        link_attachment: linkOf(p, "threads"), access_token: token }) }), "Threads post");
+      // Meta asks for a pause between making a post and publishing it; a second try if it isn't ready yet
+      for (let i = 0; ; i++) {
+        await new Promise(r => setTimeout(r, i ? 20000 : 5000));
+        try { return (await ok(await fetch(api + "/threads_publish", { method: "POST", body: new URLSearchParams({ creation_id: made.id, access_token: token }) }), "Threads publish")).id; }
+        catch (e) { if (i) throw e; }
+      }
+    }
+  },
   x: {
     ready: () => (env.BUFFER_API_KEY && env.BUFFER_X_CHANNEL_ID) || (env.X_API_KEY && env.X_API_SECRET && env.X_ACCESS_TOKEN && env.X_ACCESS_SECRET),
     async post(p) {
