@@ -81,8 +81,8 @@ the profile. Instagram allows 100 API posts a day; this posts at most 7 (6 deals
    job renews it each week and keeps the renewed one in R2 (`private/threads-token.json`), so it doesn't run out.
 5. Secret: `THREADS_TOKEN`. (`node tools/threads-setup.js` checks it, and swaps a short-lived one for a long-lived one.)
 
-Posts are a text post with the game page's link card, one hashtag (Threads makes only one a topic), and both stores'
-links when a game is on sale on both. If the job hasn't run for 60 days, the token runs out: make a new one (step 4).
+Posts are a text post with the game page's link card and the game as its topic (the API's topic_tag, not a hashtag in
+the text), with no link in the text unless the game is on sale on both stores (then both stores' links). If the job hasn't run for 60 days, the token runs out: make a new one (step 4).
 
 ## Pinterest (free)
 
