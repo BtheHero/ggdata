@@ -800,8 +800,8 @@ const NETWORKS = {
       if ((log[day] || 0) >= X_DAILY_CAP) return "skipped (" + X_DAILY_CAP + " posts today, X_DAILY_CAP)";
       // links count as 23 characters on X
       const url = linkOf(p, "x"), tags = tagsOf(p).slice(0, 2).map(t => "#" + t).join(" ");
-      // the text, then the link, then the hashtags when they fit
-      const body = fit([p.head, p.line, ""], 280 - 24);
+      // the text (a deal's as the other networks write it: dealLines), then the link, then the hashtags when they fit
+      const one = dealLines(p, null), body = fit(one ? [one.head, one.line, ""] : [p.head, p.line, ""], 280 - 24);
       let text = body + "\n" + url + (graphemes(body) + 24 + 2 + graphemes(tags) <= 280 ? "\n\n" + tags : "");
       // on sale on both stores: each store's link in the text (Buffer shortens them with buff.ly; X counts a link as 23)
       const both = dealLines(p, u => withUtm(u, "x")), xlen = t => graphemes(t.replace(/https?:\/\/\S+/g, "x".repeat(23)));
