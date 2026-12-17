@@ -627,7 +627,7 @@ async function ok(res, what) {
   try { return JSON.parse(body); } catch (e) { return body; }
 }
 
-// Threads' token lasts 60 days and can only be renewed (for another 60) once it's a day old. The renewed one is kept in R2 at
+// Threads' token lasts 60 days and can only be renewed (for another 60) once it's a day old. The current one is kept in R2 at
 // private/threads-token.json (outside data/, which the site serves; the bucket isn't public), with a fingerprint of the
 // THREADS_TOKEN secret it came from: a new secret (a new token made by hand) takes over from it.
 let threadsCache = null;
@@ -640,7 +640,10 @@ async function threadsToken() {
   if (env.R2) try { cp(KEY, tmp); kept = JSON.parse(fs.readFileSync(tmp, "utf8")); } catch (e) {}
   const cur = kept && kept.from === from && kept.token ? kept : { from, token: env.THREADS_TOKEN, at: 0 };
   threadsCache = cur.token;
-  if (DRY || !env.R2 || Date.now() - (cur.at || 0) < 7 * 864e5) return threadsCache;   // renewed at most once a week
+  if (DRY || !env.R2) return threadsCache;
+  // a new secret is saved there at once (not renewed yet: at 0), as the site's /stats reads the token from there too
+  if (cur !== kept) try { fs.writeFileSync(tmp, JSON.stringify(cur)); cp(tmp, KEY); } catch (e) { console.log("  Threads token not saved: " + e.message); }
+  if (Date.now() - (cur.at || 0) < 7 * 864e5) return threadsCache;   // renewed at most once a week
   try {
     const r = await ok(await fetch("https://graph.threads.net/refresh_access_token?" + new URLSearchParams({ grant_type: "th_refresh_token", access_token: cur.token })), "Threads token");
     if (r.access_token) {
