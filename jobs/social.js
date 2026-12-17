@@ -644,8 +644,9 @@ const NETWORKS = {
       const two = !!bothOf(p, null);   // a post naming both stores: both stores' tags
       const shown = [p.gameTag, "GameDeals"].concat(two ? ["Xbox", "PlayStation"] : [store === "ps" ? "PlayStation" : "Xbox"], ["Gaming"]).filter(Boolean);
       const hidden = (two ? ["XboxDeals", "PSDeals", "XboxSeriesX", "PS5"] : [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX"]).concat(["VideoGames", "GamingDeals"]);
-      // on sale on both stores: both links in the text (shown without their https://, as Bluesky shows links)
-      const both = dealLines(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
+      // no link in the text of a one-store post: the link card is that link. On sale on both stores: both links in the
+      // text, the card having only one (shown without their https://, as Bluesky shows links)
+      const both = dealLines(p, two ? u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, "") : null);
       const tail = shown.map(t => "#" + t).join(" ");
       const text = fit(both ? [both.head, both.line, "\n" + tail] : [p.head, p.line, (p.list ? "\n" : "") + tail], 300);   // a blank line before them after a list or links
       // hashtags and links as facets (byte offsets), so they're clickable
