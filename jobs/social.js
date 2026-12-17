@@ -112,8 +112,9 @@ const pic = (p, w, shape) => {
   return p.hero ? wide(p.hero, w) : jpeg(p.image, w);
 };
 const withUtm = (u, src) => u + (u.includes("?") ? "&" : "?") + "utm_source=" + src + "&utm_medium=social";
-// the post's link: a franchise post's short one stays short (noUtm), the others say which network sent the visit
-const linkOf = (p, src) => p.noUtm ? p.url : withUtm(p.url, src);
+// the post's link, saying which network sent the visit (Google Analytics' source), so visits from the networks' apps,
+// which often arrive with no referrer, still count for that network
+const linkOf = (p, src) => withUtm(p.url, src);
 // the game's Metascore, number of store ratings and release date, from its game page (data/<plat>_games_<n>.json,
 // gs/gamepages.gs: mc, ra = [stars, count], r), else the Metascore from <plat>_scores.json. A page that only points to another (a) is followed.
 const pageCache = {};
@@ -596,7 +597,7 @@ function franchisePosts() {
     const F = require("./franchise.js"), store = PLAT[plat].name, n = fr.games.length, from = money(fr.from, fr.currency);
     const lines = F.priceLines(fr), ends = fr.ends ? "Sale ends " + F.fmtDay(fr.ends) + "." : "";
     const tag = gameTag(fr.name) || fr.name.replace(/[^A-Za-z0-9]/g, ""), deals = plat === "ps" ? "PlayStationDeals" : "XboxDeals";
-    posts.push({ key, store: plat, title: fr.name + " games on sale on " + store, noUtm: true,
+    posts.push({ key, store: plat, title: fr.name + " games on sale on " + store, list: true,   // its text ends in a list of games
       head: "The " + fr.name + " franchise is on sale on " + store + ": " + n + " games from " + from,
       line: "\n" + lines.join("\n") + (ends ? "\n\n" + ends : ""),
       url: F.franchiseUrl(fr), image: fr.games[0].image, ends: fr.ends, gameTag: tag, tags: [tag, deals, "GameDeals"],
@@ -642,7 +643,7 @@ const NETWORKS = {
       // on sale on both stores: both links in the text (shown without their https://, as Bluesky shows links)
       const both = dealLines(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
       const tail = (both && both.tagged ? shown.filter(t => t !== p.gameTag) : shown).map(t => "#" + t).join(" ");
-      const text = fit(both ? [both.head, both.line, "\n" + tail] : [p.head, p.line, (p.noUtm ? "\n" : "") + tail], 300);   // a blank line before them after a list or links
+      const text = fit(both ? [both.head, both.line, "\n" + tail] : [p.head, p.line, (p.list ? "\n" : "") + tail], 300);   // a blank line before them after a list or links
       // hashtags and links as facets (byte offsets), so they're clickable
       const facets = [], enc = new TextEncoder(), at = (m, feature) => {
         const start = enc.encode(text.slice(0, m.index)).length;
@@ -675,7 +676,7 @@ const NETWORKS = {
     ready: () => env.FB_PAGE_ID && env.FB_PAGE_TOKEN,
     async post(p) {
       // the post's link (short), then the hashtags; on sale on both stores, each store's link in the text
-      const both = dealLines(p, u => short(withUtm(u, "facebook"))), link = p.noUtm ? p.url : short(linkOf(p, "facebook"));
+      const both = dealLines(p, u => short(withUtm(u, "facebook"))), link = short(linkOf(p, "facebook"));
       const message = (both ? [both.head, both.line, "", tagsOf(p).map(t => "#" + t).join(" ")] : [p.head, p.line, link, "", p.tags.map(t => "#" + t).join(" ")])
         .filter((x, i, a) => x || i === a.length - 2).join("\n");
       // a franchise of more than 7 games: all its games, in two (or more) pictures in one post
