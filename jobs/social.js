@@ -198,18 +198,18 @@ function otherDeal(plat, title) {
 const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 // the post when the game is on sale on both stores (null when it isn't, or that sale has ended): its first line and the
 // rest, the links from link(url) (none on Instagram and Pinterest, whose posts can't carry them)
-//   same price:       "#MortalKombat11 is $5.99 on PlayStation and Xbox (90% off)." / "PS: <link>" / "Xbox: <link>" (the
+//   same price:       "Mortal Kombat 11 is $5.99 on PlayStation and Xbox (90% off)." / "PS: <link>" / "Xbox: <link>" (the
 //                     post's own store first)
-//   different prices: "#MortalKombat11 is $5.99 on PlayStation (90% off)." / "PS: <link>" / "Xbox ($8.99): <link>" (the
+//   different prices: "Mortal Kombat 11 is $5.99 on PlayStation (90% off)." / "PS: <link>" / "Xbox ($8.99): <link>" (the
 //                     cheaper store first; editions named when they differ: "Xbox ($31.99, Deluxe Edition): <link>").
 //                     Without links: "Xbox: $8.99 (85% off)"
 // then, after a blank line, the subscriptions it's in on either store, in the same order: "Also on PS+ Extra and
-// Game Pass Ultimate" The game's own hashtag stands for its name (the hashtags after it leave it out); the end date is left out.
+// Game Pass Ultimate". The end date is left out.
 function bothOf(p, link) {
   let o = p.other;
   if (!o || !p.deal || (o.ends && !(Date.parse(o.ends) > Date.now()))) return null;
   const name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
-  // each store's edition ("" a plain one). The same on both: the subject names it ("#RedDeadRedemption2 Ultimate
+  // each store's edition ("" a plain one). The same on both: the subject names it ("Red Dead Redemption 2 Ultimate
   // Edition"). Not the same: the subject is the game, and each store's edition is named with its price
   const edOf = t => ((EDITION_NAME.exec(String(t).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase());
   const ownEd = edOf(name), otherEd = o.title ? edOf(o.title) : o.edition || ownEd;   // (queued before titles were kept: "" was the same one)
@@ -227,12 +227,12 @@ function bothOf(p, link) {
     : tag + " is " + money(a.price, a.currency) + " on " + PLAT[a.plat].name + " " + off(a) + ".";
   let line = link ? "\n" + label(a) + ": " + link(a.url) + "\n" + label(b) + (same ? "" : " (" + money(b.price, b.currency) + (b.edition ? ", " + b.edition : "") + ")") + ": " + link(b.url)
     : same ? "" : "\n" + PLAT[b.plat].name + ": " + money(b.price, b.currency) + " " + off(b);
-  return { head, line: line + alsoOn([a.sub, b.sub], line), tagged: !!p.gameTag && head.includes("#" + p.gameTag) };
+  return { head, line: line + alsoOn([a.sub, b.sub], line) };
 }
 // the subscriptions line, after a blank line: "Also on PS+ Extra and Game Pass Ultimate"
 const alsoOn = (subs, before) => { subs = subs.filter(Boolean).map(x => x.replace(/^PS Plus\b/, "PS+")); return subs.length ? (before ? "\n\n" : "\n") + "Also on " + subs.join(" and ") : ""; };
 // A deal post's text, on one store or both (bothOf):
-//   "#MortalKombat11 is $5.99 on PlayStation (90% off)." / "" / "PS: <link>" / "" / "Also on PS+ Extra"
+//   "Mortal Kombat 11 is $5.99 on PlayStation (90% off)." / "" / "PS: <link>" / "" / "Also on PS+ Extra"
 // (no link line on Instagram and Pinterest; no end date). null for a post that isn't a deal (the franchise sale) or was
 // queued before deals carried their prices: those keep their own head and line.
 function dealLines(p, link) {
@@ -241,7 +241,7 @@ function dealLines(p, link) {
   const plat = p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
   const line = link ? "\n" + (plat === "ps" ? "PS" : PLAT[plat].name) + ": " + link(p.url) : "";
   return { head: subjectOf(p, name) + " is " + money(p.deal.price, p.deal.currency) + " on " + PLAT[plat].name + " (" + p.deal.pct + "% off).",
-    line: line + alsoOn([String(p.deal.sub || "").replace(/^Also available on |\.$/g, "")], line), tagged: !!p.gameTag && subjectOf(p, name).includes("#" + p.gameTag) };
+    line: line + alsoOn([String(p.deal.sub || "").replace(/^Also available on |\.$/g, "")], line) };
 }
 
 // the post's hashtags: both stores' when it names both (Xbox's first, as in its text), else its store's
@@ -283,37 +283,10 @@ function gameTag(title) {
     .map(w => w.length > 3 && w === w.toUpperCase() && !/^[IVX]+$/.test(w) ? w[0] + w.slice(1).toLowerCase() : w[0].toUpperCase() + w.slice(1)).join("");
   return tag.length >= 3 && tag.length <= 30 && /[A-Za-z]/.test(tag) ? tag : "";
 }
-// the games of a bundle of two or more ("Watch Dogs®1 + Watch Dogs®2 Standard Editions Bundle": WatchDogs1, WatchDogs2), by
-// their hashtags; null for one game, with or without extras ("Devil May Cry 5 Deluxe + Vergil", "... + Season Pass Bundle").
-// Another game of the same series, or a part named a bundle, is a game; gameTag alone would name only the first.
-function bundleTags(title) {
-  // each part without its edition words, which a bundle's title shortens or puts in the plural ("Standard Editions Bundle", "Leg. Edition")
-  const parts = String(title).replace(/[™®©]/g, "").split(/\s+\+\s+/)
-    .map(x => x.replace(/(\s+(standard|deluxe|digital|ultimate|premium|gold|complete|definitive|legendary|leg\.|special|goty|game of the year))*\s+(editions?|bundle)\b.*$/i, ""));
-  if (parts.length < 2) return null;
-  const tags = [gameTag(parts[0])], first = seriesOf(parts[0]), named = /\b(bundle|collection|editions)\b/i.test(title);
-  for (const x of parts.slice(1)) {
-    const t = gameTag(x);
-    if (!t || ADDON_TITLE.test(x) || tags.includes(t) || !(named || (first && seriesOf(x) === first))) return null;
-    tags.push(t);
-  }
-  return tags[0] ? tags : null;
-}
-// how a deal post names the game, at the start: its hashtag ("#HaloReach"), a bundle's games' ("The #WatchDogs1 +
-// #WatchDogs2 bundle"), else its name. A franchise post isn't a deal: it keeps its own text.
-// The hashtag leaves out edition words, so what the name has after it follows it ("#MarvelsSpiderMan2 Digital Deluxe
-// Edition": the deal is for that edition, not the game); a publisher's name before it can go ("#RainbowSixSiege"). When
-// the hashtag isn't one piece of the name (words left out in the middle), the name itself.
-const tagNorm = t => String(t).normalize("NFKD").replace(/[^A-Za-z0-9]/g, "").toLowerCase();
-function withTag(tag, name) {
-  const n = String(name).replace(/[™®©]/g, "").replace(/\s*\((xbox[^)]*|ps[45][^)]*|pc|windows)\)\s*$/i, "").trim(), i = tagNorm(n).indexOf(tagNorm(tag));
-  if (i < 0) return n;
-  let j = 0;
-  while (j < n.length && tagNorm(n.slice(0, j)).length < i + tag.length) j++;
-  const rest = n.slice(j).replace(/^[\s:\-–—|,]+/, "").trim();
-  return "#" + tag + (rest ? " " + rest : "");
-}
-const subjectOf = (p, name) => { const b = p.deal && bundleTags(name); return b ? "The " + b.map(t => "#" + t).join(" + ") + " bundle" : p.gameTag ? withTag(p.gameTag, name) : name; };
+// how a deal post names the game, at the start: its name as the store writes it, without trademark signs or a platform
+// in brackets (no hashtag: the game's own goes with the post's other hashtags). A franchise post isn't a deal: it keeps
+// its own text.
+const subjectOf = (p, name) => String(name).replace(/[™®©](?=[A-Za-z0-9])/g, " ").replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").replace(/\s*\((xbox[^)]*|ps[45][^)]*|pc|windows)\)\s*$/i, "").trim();
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
@@ -673,7 +646,7 @@ const NETWORKS = {
       const hidden = (two ? ["XboxDeals", "PSDeals", "XboxSeriesX", "PS5"] : [store === "ps" ? "PSDeals" : "XboxDeals", store === "ps" ? "PS5" : "XboxSeriesX"]).concat(["VideoGames", "GamingDeals"]);
       // on sale on both stores: both links in the text (shown without their https://, as Bluesky shows links)
       const both = dealLines(p, u => short(withUtm(u, "bluesky")).replace(/^https:\/\//, ""));
-      const tail = (both && both.tagged ? shown.filter(t => t !== p.gameTag) : shown).map(t => "#" + t).join(" ");
+      const tail = shown.map(t => "#" + t).join(" ");
       const text = fit(both ? [both.head, both.line, "\n" + tail] : [p.head, p.line, (p.list ? "\n" : "") + tail], 300);   // a blank line before them after a list or links
       // hashtags and links as facets (byte offsets), so they're clickable
       const facets = [], enc = new TextEncoder(), at = (m, feature) => {
@@ -736,7 +709,7 @@ const NETWORKS = {
       if (!p.card && !p.image) throw new Error("Instagram needs an image");
       // links in captions aren't clickable on Instagram: point to the link in the bio
       const both = dealLines(p, null);
-      const caption = [(both ? [both.head, both.line] : [p.head, p.line]).filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [both && both.tagged ? "" : p.gameTag].concat(tagsOf(p), ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
+      const caption = [(both ? [both.head, both.line] : [p.head, p.line]).filter(Boolean).join("\n"), "Link in bio: gamedealtrack.com", [...new Set(p.igTags || [p.gameTag].concat(tagsOf(p), ["VideoGames", "Gaming"]))].filter(Boolean).map(t => "#" + t).join(" ")].join("\n\n");
       const media = async fields => (await ok(await fetch(GRAPH + "/" + env.IG_USER_ID + "/media", { method: "POST",
         body: new URLSearchParams(Object.assign(fields, { access_token: env.FB_PAGE_TOKEN })) }), "Instagram upload")).id;
       const ready = async id => {   // each image is fetched and processed by Instagram first
@@ -807,7 +780,7 @@ const NETWORKS = {
       this.uid = this.uid || env.THREADS_USER_ID || (await ok(await fetch("https://graph.threads.net/v1.0/me?" + new URLSearchParams({ fields: "id", access_token: token })), "Threads account")).id;
       const api = "https://graph.threads.net/v1.0/" + this.uid;
       const both = dealLines(p, u => short(withUtm(u, "threads")).replace(/^https:\/\//, ""));
-      const tag = "#" + ((both && both.tagged ? "" : p.gameTag) || "GameDeals");
+      const tag = "#" + (p.gameTag || "GameDeals");
       const text = fit(both ? [both.head, both.line, "\n" + tag] : [p.head, p.line, (p.list ? "\n" : "") + tag], 500);
       const made = await ok(await fetch(api + "/threads", { method: "POST", body: new URLSearchParams({ media_type: "TEXT", text,
         link_attachment: linkOf(p, "threads"), access_token: token }) }), "Threads post");
