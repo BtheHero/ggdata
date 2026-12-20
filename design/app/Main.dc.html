@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0e1114}
+a{color:#c8d4e0;text-decoration:none}a:hover{color:#ffffff}
+button{font:inherit}
+</style>
+</helmet>
+<div style="width: 390px; min-height: {{minH}}; position: relative; padding-bottom: 96px; box-sizing: border-box; background: #14181c; font-family: Inter, system-ui, sans-serif; color: #e1e8f0">
+
+<header style="background: #0e1114; padding: 14px 16px 0 16px">
+<div style="display: flex; align-items: center; justify-content: space-between; height: 44px">
+<div style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.5px; color: #ffffff">Game<span style="color: {{accent}}">Deal</span>Track</div>
+<button aria-label="Store: {{store}}. Change store" style="width: 44px; height: 44px; border: 0; padding: 4px; background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center">
+<div data-picture-slot="contain" style="width: 36px; height: 36px; border-radius: 18px; background: #2c3440; color: #99aabb; font-size: 9px; font-weight: 600; display: flex; align-items: center; justify-content: center; text-align: center">{{storeShort}}</div>
+</button>
+</div>
+<nav aria-label="Home sections" style="display: flex; margin-top: 6px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
+<button onClick="{{t.pick}}" aria-pressed="{{t.pressed}}" style="flex: 1; height: 46px; border: 0; background: transparent; color: {{t.color}}; font-size: 16px; font-weight: 500; position: relative; cursor: pointer">{{t.label}}<sc-if value="{{t.active}}" hint-placeholder-val="{{false}}"><span style="position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 2px; background: {{t.bar}}"></span></sc-if></button>
+</sc-for>
+</nav>
+</header>
+
+<sc-if value="{{forYou}}" hint-placeholder-val="{{true}}">
+<section style="padding: 22px 0 0 0">
+<h2 style="margin: 0 16px 14px 16px; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">BIGGEST DEALS TODAY</h2>
+<div style="display: flex; gap: 10px; overflow-x: auto; padding: 0 16px; scrollbar-width: none">
+<sc-for list="{{deals}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="flex: none; width: 96px; display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px">
+<span style="font-weight: 700; color: {{accent}}">{{g.off}}</span>
+<span style="color: #99aabb">{{g.price}}</span>
+</div>
+</a>
+</sc-for>
+</div>
+</section>
+<a href="Deals.dc.html" style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 0 0; padding: 0 16px; height: 52px; font-size: 18px; border-bottom: 1px solid #2c3440">More deals<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8899aa" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+
+<section style="padding: 22px 0 0 0">
+<h2 style="margin: 0 16px 14px 16px; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">PRICE DROPS ON YOUR WISHLIST</h2>
+<div style="display: flex; gap: 10px; overflow-x: auto; padding: 0 16px; scrollbar-width: none">
+<sc-for list="{{drops}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="flex: none; width: 96px; display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span>
+</div>
+<div style="display: flex; align-items: center; gap: 3px; font-size: 12px; color: #40bcf4; font-weight: 600">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>{{g.price}}
+</div>
+</a>
+</sc-for>
+</div>
+</section>
+<a href="Lists.dc.html" style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 0 0; padding: 0 16px; height: 52px; font-size: 18px; border-bottom: 1px solid #2c3440">Wishlist<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8899aa" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+
+<section style="padding: 30px 16px 0 16px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb; margin-bottom: 4px">ENDING SOON</h2>
+<ul style="list-style: none; margin: 0; padding: 0">
+<sc-for list="{{ending}}" as="g" hint-placeholder-count="3">
+<li style="border-bottom: 1px solid #2c3440"><a href="#" style="display: flex; gap: 12px; align-items: center; padding: 10px 0">
+<div style="flex: none; width: 56px; height: 56px; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14)"></div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span>
+<span style="display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: #ff8000"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{{g.ends}}</span>
+</div>
+<div style="flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px">
+<span style="font-size: 16px; font-weight: 700; color: #ffffff">{{g.price}}</span>
+<span style="font-size: 12px; font-weight: 700; color: {{accent}}">{{g.off}}</span>
+</div>
+</a></li>
+</sc-for>
+</ul>
+</section>
+<a href="Deals.dc.html" style="display: flex; justify-content: space-between; align-items: center; padding: 0 16px; height: 52px; font-size: 18px; border-bottom: 1px solid #2c3440">All ending soon<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8899aa" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+
+<section style="padding: 22px 0 0 0">
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin: 0 16px 14px 16px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">FAN FAVOURITES</h2>
+<span style="font-size: 12px; color: #8899aa">Most-rated games on sale</span>
+</div>
+<div style="display: flex; gap: 12px; overflow-x: auto; padding: 0 16px; scrollbar-width: none">
+<sc-for list="{{fans}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="flex: none; width: 150px; display: flex; flex-direction: column; gap: 8px">
+<div style="width: 150px; height: 150px; border-radius: 8px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 10px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="display: flex; align-items: center; gap: 4px; font-size: 12px; color: #c8d4e0"><svg width="12" height="12" viewBox="0 0 24 24" fill="#40bcf4" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>{{g.rating}}</span>
+<span style="font-size: 13px; font-weight: 700; color: #ffffff">{{g.price}}</span>
+</div>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 28px 0 0 0">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb; margin: 0 16px 14px 16px">LOWEST PRICE EVER</h2>
+<div style="display: flex; gap: 10px; overflow-x: auto; padding: 0 16px; scrollbar-width: none">
+<sc-for list="{{lowest}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="flex: none; width: 96px; display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px"><span style="font-weight: 700; color: {{accent}}">{{g.off}}</span><span style="color: #99aabb">{{g.price}}</span></div>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 28px 0 0 0">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb; margin: 0 16px 14px 16px">NEW RELEASES ON SALE</h2>
+<div style="display: flex; gap: 10px; overflow-x: auto; padding: 0 16px; scrollbar-width: none">
+<sc-for list="{{newrel}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="flex: none; width: 96px; display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px"><span style="font-weight: 700; color: {{accent}}">{{g.off}}</span><span style="color: #99aabb">{{g.price}}</span></div>
+</a>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{subs}}" hint-placeholder-val="{{false}}">
+<section style="padding: 22px 0 0 0">
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin: 0 16px 14px 16px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">RECENTLY ADDED</h2>
+<a href="#" style="font-size: 13px; color: #c8d4e0">See all</a>
+</div>
+<div style="display: flex; gap: 12px; overflow-x: auto; padding: 0 16px; scrollbar-width: none">
+<sc-for list="{{recent}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="flex: none; width: 150px; display: flex; flex-direction: column; gap: 8px">
+<div style="width: 150px; height: 150px; border-radius: 8px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 10px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 15px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 14px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span>
+<span style="font-size: 12px; color: #40bcf4">{{g.added}}</span>
+</div>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 26px 16px 0 16px">
+<h2 style="margin: 0 0 14px 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">MEMBER DEALS</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{memberDeals}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 12px"><span style="font-weight: 700; color: #ff8000">{{g.off}}</span><span style="color: #99aabb">{{g.price}}</span></div>
+</a>
+</sc-for>
+</div>
+</section>
+<a href="Deals.dc.html" style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 0 16px; height: 52px; font-size: 18px; border-bottom: 1px solid #2c3440">All member deals<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8899aa" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+
+<section style="padding: 26px 16px 0 16px">
+<h2 style="margin: 0 0 4px 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">COMING TO {{svcUpper}}</h2>
+<ul style="list-style: none; margin: 0; padding: 0">
+<sc-for list="{{coming}}" as="g" hint-placeholder-count="3">
+<li style="display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #2c3440">
+<div style="flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; line-height: 1.1"><span style="font-size: 11px; font-weight: 600; letter-spacing: 1px; color: #40bcf4">{{g.mon}}</span><span style="font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 700; color: #ffffff">{{g.day}}</span></div>
+<div style="flex: none; width: 56px; height: 56px; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14)"></div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span>
+<span style="font-size: 12px; color: #99aabb">{{g.note}}</span>
+</div>
+<button aria-label="Remind me about {{g.title}}" style="flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: transparent; color: #99aabb; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+</li>
+</sc-for>
+</ul>
+</section>
+
+<section style="padding: 26px 16px 0 16px">
+<div style="display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 14px 0">
+<h2 style="margin: 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">LEAVING SOON</h2>
+<span style="font-size: 12px; color: #8899aa">Leaves on · member price</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{leaving}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<span style="font-size: 12px; font-weight: 600; color: #ff8000">{{g.leaves}}</span>
+<span style="font-size: 12px; color: #99aabb; margin-top: -4px">{{g.price}}</span>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 26px 16px 0 16px">
+<h2 style="margin: 0 0 14px 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">ON YOUR WISHLIST, ALREADY INCLUDED</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{included}}" as="g" hint-placeholder-count="4">
+<a href="#" aria-label="{{g.title}}" style="display: flex; flex-direction: column; gap: 6px">
+<div style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></div>
+<span style="display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: #00e054"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Included</span>
+</a>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 26px 16px 0 16px">
+<h2 style="margin: 0 0 14px 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">NEW THIS MONTH</h2>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{fresh}}" as="g" hint-placeholder-count="8">
+<a href="#" aria-label="{{g.title}}" style="aspect-ratio: 1 / 1; border-radius: 6px; background: {{g.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14); padding: 7px; box-sizing: border-box; display: flex; align-items: flex-end; overflow: hidden"><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 11px; line-height: 1.1; color: {{g.ink}}; text-transform: uppercase">{{g.title}}</span></a>
+</sc-for>
+</div>
+</section>
+
+<section style="padding: 26px 16px 0 16px">
+<h2 style="margin: 0 0 14px 0; font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">TIERS</h2>
+<div style="border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px #2c3440">
+<sc-for list="{{tiers}}" as="t" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: {{t.bg}}; border-bottom: 1px solid #2c3440">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">
+<span style="font-size: 15px; font-weight: 600; color: #ffffff">{{t.name}}</span>
+<span style="font-size: 12px; color: #99aabb">{{t.what}}</span>
+</div>
+<div style="flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px">
+<span style="font-size: 15px; font-weight: 700; color: #ffffff">{{t.price}}</span>
+<span style="font-size: 11px; font-weight: 600; color: {{t.tagColor}}">{{t.tag}}</span>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: #1f262d; border-top: 1px solid #2c3440; display: flex; justify-content: space-around; align-items: center; padding: 0 8px">
+<a href="Main.dc.html" aria-label="Home" aria-current="page" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; background: #2c3440; color: {{accent}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></a>
+<a href="Search.dc.html" aria-label="Search" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #99aabb"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></a>
+<a href="Deals.dc.html" aria-label="Deals" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #99aabb"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></a>
+<a href="Lists.dc.html" aria-label="Lists" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #99aabb"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg></a>
+<button aria-label="More" style="width: 64px; height: 44px; border-radius: 22px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; color: #99aabb; cursor: pointer"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#00e054","options":["#00e054","#40bcf4","#ff8000"]},"service":{"editor":"enum","options":["Game Pass","PS Plus"],"default":"Game Pass"},"startTab":{"editor":"enum","options":["For you","Subscription"],"default":"For you"},"$preview":{"width":390,"height":1800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#00e054';
+    const svc = this.props.service ?? 'Game Pass';
+    const ps = svc === 'PS Plus';
+    const C = {
+      cp: ['#f3e600', '#111111', 'Cyberpunk 2077'], er: ['#3b3226', '#f0d9a0', 'Elden Ring'], fh: ['#c2185b', '#ffffff', 'Forza Horizon 5'],
+      hk: ['#1d2a3a', '#dfe8f2', 'Hollow Knight'], bg: ['#5a1f1f', '#f4d3a1', 'Baldur’s Gate 3'], sf: ['#e9e4da', '#1b1b1b', 'Starfield'],
+      h2: ['#2b1240', '#ff9a3c', 'Hades II'], tt: ['#2f6b4f', '#ffffff', 'It Takes Two'], st: ['#0f5c6e', '#ffffff', 'Sea of Thieves'],
+      rd: ['#8b1a1a', '#ffffff', 'Red Dead Redemption 2'], mk: ['#2a1c0f', '#f2b33d', 'Mortal Kombat 1'], ds: ['#4a5a3a', '#e8f0d0', 'Death Stranding'],
+      gt: ['#1a1a1a', '#e8e8e8', 'Ghost of Tsushima'], ac: ['#6b4a2a', '#ffffff', 'Assassin’s Creed Mirage'], ms: ['#b0261c', '#ffffff', 'Spider-Man 2'], hf: ['#0a3d62', '#7fd3ff', 'Hi-Fi Rush']
+    };
+    const g = (k, more) => ({ bg: C[k][0], ink: C[k][1], title: C[k][2], ...more });
+    const gp = {
+      recent: [g('ds', { added: 'Added Dec 17 · Premium' }), g('hf', { added: 'Added Dec 16 · All tiers' }), g('st', { added: 'Added Dec 12 · Premium' }), g('tt', { added: 'Added Dec 10 · Ultimate' })],
+      deals: [g('mk', { off: '-65%', price: '$24.49' }), g('sf', { off: '-50%', price: '$34.99' }), g('tt', { off: '-80%', price: '$7.99' }), g('hk', { off: '-70%', price: '$4.49' })],
+      coming: [g('ds', { mon: 'DEC', day: '23', note: 'Ultimate · Premium · PC' }), g('ac', { mon: 'DEC', day: '30', note: 'Ultimate · PC' }), g('h2', { mon: 'JAN', day: '6', note: 'All tiers' })],
+      leaving: [g('rd', { leaves: 'Dec 31', price: '$11.99' }), g('er', { leaves: 'Jan 2', price: '$23.99' }), g('cp', { leaves: 'Jan 2', price: '$11.99' }), g('hf', { leaves: 'Jan 15', price: '$7.99' })],
+      included: [g('st'), g('fh'), g('sf'), g('hf')],
+      fresh: ['fh', 'st', 'hf', 'tt', 'ds', 'hk', 'mk', 'ac'].map((k) => g(k)),
+      tiers: [
+        { name: 'Essential', what: 'Online play', price: '52 games' },
+        { name: 'Premium', what: 'New Xbox games within a year', price: '214 games' },
+        { name: 'Ultimate', what: 'Day-one games, EA Play, cloud', price: '486 games', mine: true }
+      ]
+    };
+    const psp = {
+      recent: [g('gt', { added: 'Added Dec 16 · Extra' }), g('ms', { added: 'Added Dec 16 · Extra' }), g('ds', { added: 'Added Dec 2 · Essential' }), g('hk', { added: 'Added Dec 2 · Extra' })],
+      deals: [g('gt', { off: '-60%', price: '$27.99' }), g('bg', { off: '-40%', price: '$41.99' }), g('h2', { off: '-40%', price: '$17.99' }), g('ms', { off: '-45%', price: '$38.49' })],
+      coming: [g('ds', { mon: 'JAN', day: '6', note: 'Monthly game · Essential' }), g('ac', { mon: 'JAN', day: '20', note: 'Game catalog · Extra' }), g('hk', { mon: 'JAN', day: '20', note: 'Game catalog · Extra' })],
+      leaving: [g('rd', { leaves: 'Jan 20', price: '$14.99' }), g('er', { leaves: 'Jan 20', price: '$29.99' }), g('gt', { leaves: 'Jan 20', price: '$27.99' }), g('st', { leaves: 'Feb 17', price: '$19.99' })],
+      included: [g('gt'), g('ds'), g('ms'), g('st')],
+      fresh: ['gt', 'ds', 'ms', 'st', 'hk', 'tt', 'h2', 'ac'].map((k) => g(k)),
+      tiers: [
+        { name: 'Essential', what: 'Online play, monthly games', price: '3 games' },
+        { name: 'Extra', what: 'Game catalog', price: '412 games', mine: true },
+        { name: 'Premium', what: 'Classics, trials, cloud streaming', price: '618 games' }
+      ]
+    };
+    const d = ps ? psp : gp;
+    const tab = (this.state && this.state.tab) || (this.props.startTab === 'Subscription' ? 'subs' : 'you');
+    const tabs = [{ id: 'you', label: 'For you', bar: accent }, { id: 'subs', label: svc, bar: '#ff8000' }].map((t) => ({
+      ...t, active: t.id === tab, pressed: t.id === tab ? 'true' : 'false', color: t.id === tab ? '#ffffff' : '#99aabb',
+      pick: () => this.setState({ tab: t.id })
+    }));
+    return {
+      accent, tabs, svc, svcUpper: svc.toUpperCase(), store: ps ? 'PlayStation' : 'Xbox', storeShort: ps ? 'PS' : 'Xbox',
+      forYou: tab === 'you', subs: tab === 'subs', minH: '1800px',
+      recent: d.recent, memberDeals: d.deals, coming: d.coming, leaving: d.leaving, included: d.included, fresh: d.fresh,
+      tiers: d.tiers.map((t) => ({ ...t, bg: t.mine ? '#2a2116' : '#1f262d', tag: t.mine ? 'Your tier' : 'Compare', tagColor: t.mine ? '#ff8000' : '#99aabb' })),
+      deals: [
+        { title: 'Cyberpunk 2077', bg: '#f3e600', ink: '#111111', off: '-75%', price: '$14.99' },
+        { title: 'Elden Ring', bg: '#3b3226', ink: '#f0d9a0', off: '-50%', price: '$29.99' },
+        { title: 'Forza Horizon 5', bg: '#c2185b', ink: '#ffffff', off: '-67%', price: '$19.79' },
+        { title: 'Hollow Knight', bg: '#1d2a3a', ink: '#dfe8f2', off: '-60%', price: '$5.99' },
+        { title: 'Red Dead Redemption 2', bg: '#8b1a1a', ink: '#ffffff', off: '-75%', price: '$14.99' },
+        { title: 'Sea of Thieves', bg: '#0f5c6e', ink: '#ffffff', off: '-50%', price: '$19.99' }
+      ],
+      drops: [
+        { title: 'Baldur’s Gate 3', bg: '#5a1f1f', ink: '#f4d3a1', price: '$47.99' },
+        { title: 'Starfield', bg: '#e9e4da', ink: '#1b1b1b', price: '$34.99' },
+        { title: 'Hades II', bg: '#2b1240', ink: '#ff9a3c', price: '$22.49' },
+        { title: 'It Takes Two', bg: '#2f6b4f', ink: '#ffffff', price: '$15.99' },
+        { title: 'Ghost of Tsushima', bg: '#1a1a1a', ink: '#e8e8e8', price: '$35.99' },
+        { title: 'Hi-Fi Rush', bg: '#0a3d62', ink: '#7fd3ff', price: '$7.49' }
+      ],
+      ending: [
+        { title: 'Red Dead Redemption 2', bg: '#8b1a1a', ends: 'Ends in 6 hours', price: '$14.99', off: '-75%' },
+        { title: 'Hollow Knight', bg: '#1d2a3a', ends: 'Ends tomorrow', price: '$5.99', off: '-60%' },
+        { title: 'It Takes Two', bg: '#2f6b4f', ends: 'Ends in 2 days', price: '$15.99', off: '-60%' }
+      ],
+      fans: [
+        { title: 'Forza Horizon 5', bg: '#c2185b', ink: '#ffffff', rating: '4.8 · 210K', price: '$19.79' },
+        { title: 'Elden Ring', bg: '#3b3226', ink: '#f0d9a0', rating: '4.8 · 96K', price: '$29.99' },
+        { title: 'Sea of Thieves', bg: '#0f5c6e', ink: '#ffffff', rating: '4.6 · 180K', price: '$19.99' },
+        { title: 'Cyberpunk 2077', bg: '#f3e600', ink: '#111111', rating: '4.5 · 88K', price: '$14.99' }
+      ],
+      lowest: [
+        { title: 'Death Stranding', bg: '#4a5a3a', ink: '#e8f0d0', off: '-80%', price: '$7.99' },
+        { title: 'Hi-Fi Rush', bg: '#0a3d62', ink: '#7fd3ff', off: '-75%', price: '$7.49' },
+        { title: 'Mortal Kombat 1', bg: '#2a1c0f', ink: '#f2b33d', off: '-70%', price: '$20.99' },
+        { title: 'Assassin’s Creed Mirage', bg: '#6b4a2a', ink: '#ffffff', off: '-67%', price: '$16.49' },
+        { title: 'Hollow Knight', bg: '#1d2a3a', ink: '#dfe8f2', off: '-60%', price: '$5.99' },
+        { title: 'It Takes Two', bg: '#2f6b4f', ink: '#ffffff', off: '-80%', price: '$7.99' }
+      ],
+      newrel: [
+        { title: 'Hades II', bg: '#2b1240', ink: '#ff9a3c', off: '-25%', price: '$22.49' },
+        { title: 'Spider-Man 2', bg: '#b0261c', ink: '#ffffff', off: '-30%', price: '$48.99' },
+        { title: 'Ghost of Tsushima', bg: '#1a1a1a', ink: '#e8e8e8', off: '-40%', price: '$35.99' },
+        { title: 'Starfield', bg: '#e9e4da', ink: '#1b1b1b', off: '-50%', price: '$34.99' },
+        { title: 'Baldur’s Gate 3', bg: '#5a1f1f', ink: '#f4d3a1', off: '-20%', price: '$55.99' },
+        { title: 'Mortal Kombat 1', bg: '#2a1c0f', ink: '#f2b33d', off: '-35%', price: '$45.49' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

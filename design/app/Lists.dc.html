@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lists</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0e1114}
+a{color:#e1e8f0;text-decoration:none}a:hover{color:#ffffff}
+button{font:inherit}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #14181c; font-family: Inter, system-ui, sans-serif; color: #e1e8f0">
+
+<header style="background: #0e1114; padding: 14px 16px 0 16px">
+<div style="display: flex; align-items: center; justify-content: space-between; height: 44px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 24px; color: #ffffff">Lists</h1>
+<button aria-label="{{addLabel}}" style="width: 44px; height: 44px; border: 0; border-radius: 22px; background: transparent; color: #00e054; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></button>
+</div>
+<nav aria-label="List type" style="display: flex; margin-top: 6px">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+<button onClick="{{t.pick}}" style="flex: 1; height: 46px; border: 0; background: transparent; color: {{t.color}}; font-size: 16px; font-weight: 500; position: relative; cursor: pointer">{{t.label}}<sc-if value="{{t.active}}" hint-placeholder-val="{{false}}"><span style="position: absolute; left: 6px; right: 6px; bottom: 0; height: 3px; border-radius: 2px; background: #00e054"></span></sc-if></button>
+</sc-for>
+</nav>
+</header>
+
+<sc-if value="{{isWish}}" hint-placeholder-val="{{true}}">
+<ul style="list-style: none; margin: 0; padding: 0 16px">
+<sc-for list="{{wishlists}}" as="w" hint-placeholder-count="3">
+<li style="border-bottom: 1px solid #2c3440">
+<a href="#" style="display: flex; flex-direction: column; gap: 12px; padding: 18px 0">
+<div style="display: flex">
+<sc-for list="{{w.covers}}" as="c" hint-placeholder-count="5">
+<div style="width: 88px; height: 88px; flex: none; margin-left: {{c.ml}}; border-radius: 6px; background: {{c.bg}}; box-shadow: 0 0 0 1px rgba(255,255,255,0.14), 4px 0 10px rgba(0,0,0,0.55); " aria-hidden="true"></div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 17px; font-weight: 600; color: #ffffff">{{w.name}}</span>
+<span style="font-size: 13px; color: #8899aa">{{w.meta}}</span>
+</div>
+<span style="flex: none; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 4px; color: #00e054; background: rgba(0,224,84,0.12)">{{w.sale}}</span>
+</div>
+</a>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<sc-if value="{{isColl}}" hint-placeholder-val="{{false}}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; padding: 20px 16px 0 16px">
+<sc-for list="{{collections}}" as="c" hint-placeholder-count="4">
+<a href="#" style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; border-radius: 6px; overflow: hidden">
+<sc-for list="{{c.tiles}}" as="t" hint-placeholder-count="4">
+<div style="aspect-ratio: 1 / 1; background: {{t}}"></div>
+</sc-for>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 600; color: #ffffff">{{c.name}}</span>
+<span style="font-size: 12px; color: #8899aa">{{c.meta}}</span>
+</div>
+</a>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{isAlert}}" hint-placeholder-val="{{false}}">
+<div style="padding: 16px 16px 4px 16px; display: flex; justify-content: space-between; align-items: center">
+<span style="font-size: 13px; font-weight: 500; letter-spacing: 1.4px; color: #99aabb">PRICE ALERTS</span>
+<span style="font-size: 13px; color: #8899aa">{{alertCount}}</span>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0 16px">
+<sc-for list="{{alerts}}" as="a" hint-placeholder-count="5">
+<li style="display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #2c3440">
+<div style="flex: none; width: 56px; height: 56px; border-radius: 6px; background: {{a.bg}}; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.14)"></div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.title}}</span>
+<span style="font-size: 12px; color: #99aabb">{{a.rule}}</span>
+<span style="font-size: 12px; font-weight: 600; color: {{a.statusColor}}">{{a.status}}</span>
+</div>
+<button role="switch" aria-checked="{{a.on}}" aria-label="{{a.switchLabel}}" onClick="{{a.toggle}}" style="flex: none; width: 48px; height: 44px; border: 0; background: transparent; padding: 0; display: flex; align-items: center; cursor: pointer">
+<span style="width: 44px; height: 26px; border-radius: 13px; background: {{a.track}}; position: relative; display: block"><span style="position: absolute; top: 3px; left: {{a.knob}}; width: 20px; height: 20px; border-radius: 10px; background: #ffffff"></span></span>
+</button>
+</li>
+</sc-for>
+</ul>
+</sc-if>
+
+<nav aria-label="Main" style="position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: #1f262d; border-top: 1px solid #2c3440; display: flex; justify-content: space-around; align-items: center; padding: 0 8px">
+<a href="Main.dc.html" aria-label="Home" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #99aabb"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg></a>
+<a href="Search.dc.html" aria-label="Search" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #99aabb"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></a>
+<a href="Deals.dc.html" aria-label="Deals" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; color: #99aabb"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></a>
+<a href="Lists.dc.html" aria-label="Lists" aria-current="page" style="width: 64px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; background: #2c3440; color: #00e054"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg></a>
+<button aria-label="More" style="width: 64px; height: 44px; border-radius: 22px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; color: #99aabb; cursor: pointer"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startTab":{"editor":"enum","options":["Wishlists","Collections","Alerts"],"default":"Wishlists"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const tab = st.tab || this.props.startTab || 'Wishlists';
+    const off = st.off || {};
+    const tabs = ['Wishlists', 'Collections', 'Alerts'].map((label) => ({
+      label, active: label === tab, color: label === tab ? '#ffffff' : '#99aabb',
+      pick: () => this.setState({ tab: label })
+    }));
+    const C = {
+      cp: ['#f3e600', '#111111', 'Cyberpunk 2077'], er: ['#3b3226', '#f0d9a0', 'Elden Ring'], fh: ['#c2185b', '#ffffff', 'Forza Horizon 5'],
+      hk: ['#1d2a3a', '#dfe8f2', 'Hollow Knight'], bg: ['#5a1f1f', '#f4d3a1', 'Baldur’s Gate 3'], sf: ['#e9e4da', '#1b1b1b', 'Starfield'],
+      h2: ['#2b1240', '#ff9a3c', 'Hades II'], tt: ['#2f6b4f', '#ffffff', 'It Takes Two'], st: ['#0f5c6e', '#ffffff', 'Sea of Thieves'],
+      rd: ['#8b1a1a', '#ffffff', 'Red Dead Redemption 2'], mk: ['#2a1c0f', '#f2b33d', 'Mortal Kombat 1']
+    };
+    const covers = (keys) => keys.map((k, i) => ({ bg: C[k][0], ink: C[k][1], t: C[k][2], ml: i === 0 ? '0px' : '-26px' }));
+    const wishlists = [
+      { name: 'My wishlist', meta: '18 games · $214 at full price', sale: '5 on sale', covers: covers(['bg', 'sf', 'h2', 'er', 'cp']) },
+      { name: 'Co-op with friends', meta: '7 games · $189 at full price', sale: '2 on sale', covers: covers(['tt', 'st', 'fh', 'mk', 'hk']) },
+      { name: 'Wait for 75% off', meta: '11 games · $402 at full price', sale: '1 on sale', covers: covers(['rd', 'cp', 'bg', 'sf', 'er']) }
+    ];
+    const tiles = (keys) => keys.map((k) => C[k][0]);
+    const collections = [
+      { name: 'Owned', meta: '64 games', tiles: tiles(['cp', 'fh', 'hk', 'rd']) },
+      { name: 'Played in 2026', meta: '12 games', tiles: tiles(['er', 'h2', 'tt', 'st']) },
+      { name: 'Backlog', meta: '23 games', tiles: tiles(['sf', 'bg', 'mk', 'hk']) },
+      { name: 'On Game Pass', meta: '9 games', tiles: tiles(['fh', 'st', 'sf', 'tt']) }
+    ];
+    const alertData = [
+      { id: 'bg', title: 'Baldur’s Gate 3', rule: 'Below $39.99 · now $47.99', status: 'Watching', statusColor: '#99aabb' },
+      { id: 'cp', title: 'Cyberpunk 2077', rule: 'Below $19.99 · now $14.99', status: 'Price hit · 2 hours ago', statusColor: '#00e054' },
+      { id: 'sf', title: 'Starfield', rule: 'Any discount · now $34.99', status: 'Price hit · yesterday', statusColor: '#00e054' },
+      { id: 'h2', title: 'Hades II', rule: 'Lowest price ever · $22.49', status: 'Watching', statusColor: '#99aabb' },
+      { id: 'mk', title: 'Mortal Kombat 1', rule: 'Member price below $25', status: 'Paused', statusColor: '#8899aa' }
+    ];
+    const alerts = alertData.map((a) => {
+      const on = off[a.id] === undefined ? a.id !== 'mk' : !off[a.id];
+      return {
+        ...a, bg: C[a.id][0], on: on ? 'true' : 'false',
+        status: on ? (a.status === 'Paused' ? 'Watching' : a.status) : 'Paused',
+        statusColor: on ? (a.status === 'Paused' ? '#99aabb' : a.statusColor) : '#8899aa',
+        switchLabel: 'Alert for ' + a.title,
+        track: on ? '#00e054' : '#445566', knob: on ? '21px' : '3px',
+        toggle: () => this.setState({ off: { ...off, [a.id]: on } })
+      };
+    });
+    const activeCount = alerts.filter((a) => a.on === 'true').length;
+    return {
+      tabs, wishlists, collections, alerts,
+      isWish: tab === 'Wishlists', isColl: tab === 'Collections', isAlert: tab === 'Alerts',
+      alertCount: activeCount + ' active',
+      addLabel: tab === 'Alerts' ? 'New alert' : tab === 'Collections' ? 'New collection' : 'New wishlist'
+    };
+  }
+}
+</script>
+</body>
+</html>
