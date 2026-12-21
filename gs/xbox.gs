@@ -1456,15 +1456,23 @@ function quotaHit_(e) { return /too many times/i.test(String((e && e.message) ||
 // ---------- Metacritic scores, looked up ahead of time ----------
 // fillScores (every 3 hours) looks up the Metascore of the home page games, every game
 // on sale and the 1,000 most popular games of the full list, on both stores in turn, and keeps them by title in metacritic.json
-// ({title key: [score, slug, day]}, score 0 = not on Metacritic). It then writes a small map per platform,
-// scores.json and ps_scores.json ({game id: [score, slug]}), which the site loads so a pop-up shows the
+// ({title key: [score, slug, day, Xbox score, PlayStation score]}, score 0 = not on Metacritic; the platform scores, from the
+// game's page, 0 where that console has none). It then writes a small map per platform, scores.json and ps_scores.json
+// ({game id: [score, slug]}, the score that store's console got, else the game's), which the site loads so a pop-up shows the
 // score straight away. Read with doGet &file=scores (and &platform=ps).
 const SCORE_MAX = 3000;  // Metacritic searches per run (about 2 minutes; no daily budget on GitHub)
 
 
+// A store title as Metacritic names the game: no edition, and no Xbox platform words ("EA SPORTS FC™ 27 XBOX Series X|S",
+// "… XBOX One & XBOX Series X|S"). It is the search, and the title whose numbers a match must agree with (mcNums_): left in,
+// the "X" of "Series X|S" read as the Roman 10, so every edition of the game lost its score.
+function scoreTitle_(title) {
+  return cleanTitle_(String(title || "").replace(/\b(xbox one|xbox series x\|s|xbox series x|windows|for pc)\b/gi, ""))
+    .replace(/(\s*[-–:|&\/+,])+\s*$/, "").trim();
+}
 // The same game on Xbox and PlayStation, in any edition, gets the same key
 function scoreKey_(title) {
-  return norm_(cleanTitle_(String(title || "").replace(/\b(xbox one|xbox series x\|s|xbox series x|windows|for pc)\b/gi, "")));
+  return norm_(scoreTitle_(title));
 }
 // Metacritic's search results for a title ([] if the search failed)
 function mcSearch_(q) {
@@ -1477,6 +1485,21 @@ function mcSearch_(q) {
 function mcUrl_(q) {
   return "https://backend.metacritic.com/finder/metacritic/search/" + encodeURIComponent(q) +
     "/web?mcoTypeId=13&offset=0&limit=5&componentName=search&componentDisplayName=Search&componentType=SearchResults";
+}
+// The game's own Metacritic page: each platform's Metascore (null when the page can't be read)
+function mcProductUrl_(slug) {
+  return "https://backend.metacritic.com/games/metacritic/" + encodeURIComponent(slug) +
+    "/web?componentName=product&componentDisplayName=Product&componentType=Product";
+}
+// Metacritic scores each platform on its own (FC 27: 74 on PlayStation 5, 82 on Xbox Series X), and its search gives only
+// the lead platform's. Each store shows its own console's: [Xbox, PlayStation], the newer console's first, 0 for none.
+function mcPlatScores_(text) {
+  let it;
+  try { const j = JSON.parse(text); it = (j.data && j.data.item) || j.item || null; } catch (e) { return null; }
+  if (!it || !Array.isArray(it.platforms)) return null;
+  const sc = {};
+  it.platforms.forEach(p => { const v = p && p.criticScoreSummary && p.criticScoreSummary.score; if (p && p.name && v > 0) sc[p.name] = Math.round(v); });
+  return [sc["Xbox Series X"] || sc["Xbox One"] || 0, sc["PlayStation 5"] || sc["PlayStation 4"] || 0];
 }
 function mcOpts_() {
   return { muteHttpExceptions: true, headers: { "User-Agent": "Mozilla/5.0 (compatible; XboxDealsTracker/1.0)", "Accept": "application/json" } };
@@ -1500,6 +1523,10 @@ function mcFind_(q, items) {
   return { mc: sc > 0 ? Math.round(sc) : 0, slug: best.slug || slug_(best.title) };
 }
 
+// A saved score as one store shows it: its own console's Metascore, else the game's (the lead platform's)
+function mcScoreFor_(s, pre) {
+  return (s.length >= 5 && s[pre ? 4 : 3]) || s[0];
+}
 function fillScores() {
   const start = Date.now(), today = Number(Utilities.formatDate(new Date(), "UTC", "yyyyMMdd"));
   const old = d => Number(Utilities.formatDate(new Date(Date.now() - d * 864e5), "UTC", "yyyyMMdd"));
@@ -1525,7 +1552,8 @@ function fillScores() {
     const k = scoreKey_(title), s = store[k];
     if (!k || seen[k]) return;
     seen[k] = true;
-    if (!s || s[2] < old(s[0] ? 30 : 14)) need.push([k, cleanTitle_(title)]);
+    // (a score saved before each platform's was kept, s[3] and s[4], is looked up again)
+    if (!s || s[2] < old(s[0] ? 30 : 14) || (s[0] > 0 && s.length < 5)) need.push([k, scoreTitle_(title)]);
   });
   let found = 0, sent = 0;
   const max = Math.min(SCORE_MAX, fetchBudget_(0));
@@ -1537,12 +1565,21 @@ function fillScores() {
     sent += chunk.length;
     try { res = UrlFetchApp.fetchAll(chunk.map(c => Object.assign({ url: mcUrl_(c[1]) }, mcOpts_()))); }
     catch (e) { Logger.log("Metacritic batch error: " + e.message); if (quotaHit_(e)) { console.log("Google's daily request limit reached, stopping"); break; } }
+    const hits = [];
     chunk.forEach((c, j) => {
       let items = null;
       try { const d = JSON.parse(res[j].getContentText()); items = (d.data && d.data.items) || d.items || []; } catch (e) {}
       const f = mcFind_(c[1], items);
-      if (f) { store[c[0]] = [f.mc, f.slug, today]; found++; }
+      if (f) { store[c[0]] = [f.mc, f.slug, today]; found++; if (f.mc > 0 && f.slug) hits.push(c[0]); }
     });
+    // each platform's score, from the game's page (kept as [score, slug, date, Xbox, PlayStation]; left at 3 if it can't be read)
+    if (hits.length) {
+      let pages = [];
+      sent += hits.length;
+      try { pages = UrlFetchApp.fetchAll(hits.map(k => Object.assign({ url: mcProductUrl_(store[k][1]) }, mcOpts_()))); }
+      catch (e) { Logger.log("Metacritic pages error: " + e.message); }
+      hits.forEach((k, j) => { const p = pages[j] && mcPlatScores_(pages[j].getContentText()); if (p) store[k] = store[k].slice(0, 3).concat(p); });
+    }
   }
   fetchBudget_(sent);
 
@@ -1553,8 +1590,8 @@ function fillScores() {
     plats[pre].forEach(([id, title]) => {
       const k = scoreKey_(title), s = store[k];
       // a saved match whose numbers don't agree with the game's is wrong (an older looser match): looked up again next run
-      if (wrong[k] || (s && s[1] && mcNums_(s[1]) !== mcNums_(cleanTitle_(title)))) { wrong[k] = 1; delete store[k]; map[id] = null; return; }   // null: replaces the saved one
-      if (s && s[0] > 0) map[id] = [s[0], s[1]];
+      if (wrong[k] || (s && s[1] && mcNums_(s[1]) !== mcNums_(scoreTitle_(title)))) { wrong[k] = 1; delete store[k]; map[id] = null; return; }   // null: replaces the saved one
+      if (s && s[0] > 0) map[id] = [mcScoreFor_(s, pre), s[1]];
     });
     // PlayStation: two games of the same name for the same console, of different concepts, are different games (the 1998
     // Resident Evil 2, re-released in 2025, and the 2019 remake): a lookup by name can't tell which one Metacritic's is, so
@@ -1576,8 +1613,8 @@ function fillScores() {
     // (the scores are kept by title, whichever store the lookup was for), so an Xbox game without one gets PlayStation's and the other way round
     ((psReadJson_(pre + "CATALOG_FILE_ID", { games: [] }) || {}).games || []).forEach(r => {
       const k = scoreKey_(r[1]), s = store[k];
-      if (!k || !s || !(s[0] > 0) || wrong[k] || (s[1] && mcNums_(s[1]) !== mcNums_(cleanTitle_(r[1])))) return;
-      [r[0], r[13]].forEach(id => { if (id && !(id in map)) map[id] = [s[0], s[1]]; });
+      if (!k || !s || !(s[0] > 0) || wrong[k] || (s[1] && mcNums_(s[1]) !== mcNums_(scoreTitle_(r[1])))) return;
+      [r[0], r[13]].forEach(id => { if (id && !(id in map)) map[id] = [mcScoreFor_(s, pre), s[1]]; });
     });
     saveJsonToDrive_(map, pre ? "ps_scores.json" : "scores.json", pre + "SCORES_FILE_ID");
     console.log((pre ? "PlayStation" : "Xbox") + " games with a Metascore: " + Object.keys(map).length);
