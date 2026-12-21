@@ -10,7 +10,8 @@
 //                 first: the store ratings of all its games together
 //     acclaimed   upcoming games from acclaimed studios (Xbox: developers) / publishers (PlayStation): {by, studios, games}
 //     psplus      PlayStation only: {added, coming}: games added to PS Plus in the last PSPLUS_NEW_DAYS (Game Catalog,
-//                 monthly games and Classics, from PlayStation's "What's new" page: psPlus below), and games announced
+//                 monthly games and Classics, from PlayStation's "What's new" page: psPlus below; each with `added`, and
+//                 `cat` catalog, monthly or classics), and games announced (each with `on`, the day it joins, and `tier`)
 //                 for PS Plus (the PlayStation Blog, and the page's later dates) that aren't in it yet
 //   data/<xbox|ps>_best_<year>.json   {year, updatedAt, games}: the year's 50 best games by Metascore (released on this
 //                 store that year, one per game, as its standard edition; the other store's Metascore when this one has none). Updated through the year and in January (late reviews); then it's kept as it is.
@@ -395,6 +396,18 @@ const asPlus = id => (id && games[id] && plusEdition(gid(id))) || id;
 // a PS Plus row's card: the game's cover only. Its square art can be the edition on sale's (Like a Dragon: Pirate Yakuza
 // in Hawaii's page shows its Deluxe Edition's deal, and that edition's art), not the edition PS Plus has.
 const plusEntry = id => { const e = clean(entry(id, games[id])); delete e.sq; return e; };
+// the day a game announced on the PlayStation Blog joins PS Plus ("YYYY-MM-DD"), which the post doesn't say: the monthly
+// games come on the first Tuesday of the month they're for ("Monthly Games for January"), the catalog's on the Tuesday
+// after the post (posts come out on Wednesdays). The post's own date is the day it was announced, not the day it comes.
+function plusDay(it) {
+  const tue = t => { const d = new Date(t); d.setUTCHours(0, 0, 0, 0); do d.setUTCDate(d.getUTCDate() + 1); while (d.getUTCDay() !== 2); return d; };
+  const mo = MONTHS.indexOf(((/\bfor\s+([a-z]+)/i.exec(it.title) || [])[1] || "").toLowerCase());
+  if (/monthly/i.test(it.title) && mo >= 0) {
+    const p = new Date(it.date), y = p.getUTCFullYear() + (mo < p.getUTCMonth() ? 1 : 0);
+    return tue(Date.UTC(y, mo, 1) - DAY).toISOString().slice(0, 10);
+  }
+  return tue(it.date).toISOString().slice(0, 10);
+}
 async function psPlus() {
   const now = new Set(ids.filter(id => isGame(games[id]) && (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t))));
   const kept = read("ps_plus_added.json", null), keep = kept || { games: {}, concepts: {} };
@@ -410,7 +423,7 @@ async function psPlus() {
       else id = byTitle[editionKey(f.name)] || null;
       if (!id) { console.log("PS Plus what's new: no game found for " + (f.slug || f.name)); continue; }
       const k = gid(id), day = f.date ? dayOf(f.date, NOW) : null, old = saved[k];
-      if (day && day > NOW) { id = asPlus(id); soon.push(Object.assign(plusEntry(id), { tier: "Extra & Premium", announced: new Date(day).toISOString().slice(0, 10) })); continue; }   // not in the catalog yet
+      if (day && day > NOW) { id = asPlus(id); const d = new Date(day).toISOString().slice(0, 10); soon.push(Object.assign(plusEntry(id), { tier: f.cat === "monthly" ? "Essential" : "Extra & Premium", announced: d, on: d })); continue; }   // not in the catalog yet
       saved[k] = { id, cat: f.cat, d: day || (old && old.d) || undated };
     }
     console.log("PS Plus what's new: " + found.length + " games on the page" + (r.ok ? "" : " (HTTP " + r.status + ")"));
@@ -436,7 +449,7 @@ async function psPlus() {
       const list = String(it.title.split(/:\s*/).slice(1).join(": ")).replace(/,?\s*(and|&)\s*more\b.*$/i, "");
       list.split(/,\s*|\s+(?:and|&)\s+/).forEach(n => {
         const id = asPlus(byKey[editionKey(n)]);
-        if (id && !now.has(id) && !saved[gid(id)] && !out.some(x => x.id === id)) out.push(Object.assign(plusEntry(id), { tier, announced: new Date(it.date).toISOString().slice(0, 10) }));
+        if (id && !now.has(id) && !saved[gid(id)] && !out.some(x => x.id === id)) out.push(Object.assign(plusEntry(id), { tier, announced: new Date(it.date).toISOString().slice(0, 10), on: plusDay(it) }));
       });
     });
     coming = out;
