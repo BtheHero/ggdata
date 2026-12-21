@@ -1462,9 +1462,16 @@ function quotaHit_(e) { return /too many times/i.test(String((e && e.message) ||
 const SCORE_MAX = 3000;  // Metacritic searches per run (about 2 minutes; no daily budget on GitHub)
 
 
+// A store title as Metacritic names the game: no edition, and no Xbox platform words ("EA SPORTS FC™ 27 XBOX Series X|S",
+// "… XBOX One & XBOX Series X|S"). It is the search, and the title whose numbers a match must agree with (mcNums_): left in,
+// the "X" of "Series X|S" read as the Roman 10, so every edition of the game lost its score.
+function scoreTitle_(title) {
+  return cleanTitle_(String(title || "").replace(/\b(xbox one|xbox series x\|s|xbox series x|windows|for pc)\b/gi, ""))
+    .replace(/(\s*[-–:|&\/+,])+\s*$/, "").trim();
+}
 // The same game on Xbox and PlayStation, in any edition, gets the same key
 function scoreKey_(title) {
-  return norm_(cleanTitle_(String(title || "").replace(/\b(xbox one|xbox series x\|s|xbox series x|windows|for pc)\b/gi, "")));
+  return norm_(scoreTitle_(title));
 }
 // Metacritic's search results for a title ([] if the search failed)
 function mcSearch_(q) {
@@ -1525,7 +1532,7 @@ function fillScores() {
     const k = scoreKey_(title), s = store[k];
     if (!k || seen[k]) return;
     seen[k] = true;
-    if (!s || s[2] < old(s[0] ? 30 : 14)) need.push([k, cleanTitle_(title)]);
+    if (!s || s[2] < old(s[0] ? 30 : 14)) need.push([k, scoreTitle_(title)]);
   });
   let found = 0, sent = 0;
   const max = Math.min(SCORE_MAX, fetchBudget_(0));
@@ -1553,7 +1560,7 @@ function fillScores() {
     plats[pre].forEach(([id, title]) => {
       const k = scoreKey_(title), s = store[k];
       // a saved match whose numbers don't agree with the game's is wrong (an older looser match): looked up again next run
-      if (wrong[k] || (s && s[1] && mcNums_(s[1]) !== mcNums_(cleanTitle_(title)))) { wrong[k] = 1; delete store[k]; map[id] = null; return; }   // null: replaces the saved one
+      if (wrong[k] || (s && s[1] && mcNums_(s[1]) !== mcNums_(scoreTitle_(title)))) { wrong[k] = 1; delete store[k]; map[id] = null; return; }   // null: replaces the saved one
       if (s && s[0] > 0) map[id] = [s[0], s[1]];
     });
     // PlayStation: two games of the same name for the same console, of different concepts, are different games (the 1998
@@ -1576,7 +1583,7 @@ function fillScores() {
     // (the scores are kept by title, whichever store the lookup was for), so an Xbox game without one gets PlayStation's and the other way round
     ((psReadJson_(pre + "CATALOG_FILE_ID", { games: [] }) || {}).games || []).forEach(r => {
       const k = scoreKey_(r[1]), s = store[k];
-      if (!k || !s || !(s[0] > 0) || wrong[k] || (s[1] && mcNums_(s[1]) !== mcNums_(cleanTitle_(r[1])))) return;
+      if (!k || !s || !(s[0] > 0) || wrong[k] || (s[1] && mcNums_(s[1]) !== mcNums_(scoreTitle_(r[1])))) return;
       [r[0], r[13]].forEach(id => { if (id && !(id in map)) map[id] = [s[0], s[1]]; });
     });
     saveJsonToDrive_(map, pre ? "ps_scores.json" : "scores.json", pre + "SCORES_FILE_ID");
