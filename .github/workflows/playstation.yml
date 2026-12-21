@@ -20,7 +20,8 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 150   # the full run takes about 2 hours with every region
+    timeout-minutes: 180   # the full run takes about 2 hours with every region; up to ~25 min more when the deals and
+                           # game lists are read from both ends (gs/ps.gs psGridBoth_: each list over 10,000, read twice)
     env:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
