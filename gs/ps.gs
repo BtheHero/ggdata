@@ -214,6 +214,22 @@ function psGrid_(category, sortBy, maxItems, locale) {
   }
   return { items: items, complete: complete || items.length >= total };
 }
+// The store lists at most PS_GRID_CAP items of a list, in any order: past it, it says the list has PS_GRID_CAP and
+// refuses the next page ("Incorrect offset/limit"). A store-wide sale has more deals than that (13,650 on Dec 21 2026:
+// the 3,650 that sold least were left out, with no sale on the site). So a list that reaches it is read a second time
+// in the opposite order and the two are put together, in the first order: the second read's items it lacks, from its
+// end, come after it. Two reads hold twice PS_GRID_CAP; a longer list still misses its middle (logged).
+const PS_GRID_CAP = 10000;
+function psGridBoth_(category, sortBy, locale) {
+  const a = psGrid_(category, sortBy, PS_GRID_CAP, locale);
+  if (!a.complete || a.items.length < PS_GRID_CAP) return a;
+  const b = psGrid_(category, { name: sortBy.name, isAscending: !sortBy.isAscending }, PS_GRID_CAP, locale);
+  if (!b.complete) return { items: a.items, complete: false };
+  const seen = new Set(a.items.map(x => x && x.id)), more = b.items.slice().reverse().filter(x => x && x.id && !seen.has(x.id));
+  console.log("PlayStation list " + category.slice(0, 8) + ": over the store's " + PS_GRID_CAP + ", read backwards too: " + more.length + " more" +
+    (more.length + PS_GRID_CAP >= 2 * PS_GRID_CAP ? " (STILL INCOMPLETE: longer than two reads)" : ""));
+  return { items: a.items.concat(more), complete: true };
+}
 
 // Runs one per-game request for many ids, 40 at a time, until the deadline. Returns {id: data}.
 function psLookup_(operation, ids, deadline, locale) {
@@ -712,7 +728,7 @@ function exportPlayStation_(opts) {
 
   // 1. Every game on sale, best sellers first
   console.log("PlayStation export started, reading the deals list…");
-  const deals = psGrid_(PS_ALL_DEALS, { name: "sales30", isAscending: false }, 20000);
+  const deals = psGridBoth_(PS_ALL_DEALS, { name: "sales30", isAscending: false });
   console.log("PlayStation deals list: " + deals.items.length + " products" + (deals.complete ? "" : " (INCOMPLETE)"));
   if (!deals.complete || !deals.items.length) {
     Logger.log("PlayStation run incomplete, keeping the previous files untouched.");
@@ -1294,7 +1310,7 @@ let PS_NAMES = {};   // a region's games by name (norm_ of cleanTitle_) -> conce
 let PS_GRIDCON = {};
 function exportPsRegion_(code, startTime) {
   const locale = psQueryLocale_(code);
-  const deals = psGrid_(PS_ALL_DEALS, { name: "sales30", isAscending: false }, 20000, locale);
+  const deals = psGridBoth_(PS_ALL_DEALS, { name: "sales30", isAscending: false }, locale);
   if (!deals.complete || !deals.items.length) {
     Logger.log("PlayStation " + code + ": deals list incomplete, keeping the previous file");
     return false;
