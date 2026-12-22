@@ -93,6 +93,9 @@ jobs:
       - name: The site's lists (best of the year, upcoming, publishers, most wanted…)
         if: always()
         run: node jobs/lists.js ps
+      - name: Games the news page can price
+        if: always()
+        run: node jobs/news-games.js ps
       - name: Upload the files
         if: always()
         run: node tools/upload.js push   # only the files this job changed

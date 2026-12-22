@@ -53,6 +53,8 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
   with top pages, referrers, countries and devices, over the last 30 days. Secrets: `CLOUDFLARE_ANALYTICS_TOKEN` (Account
   Analytics → Read; Zone → Analytics → Read and Zone → Zone → Read for gamedealtrack.com), `CLOUDFLARE_ANALYTICS_ACCOUNT_ID`
   (the account the site is on); optional `CLOUDFLARE_ZONE_ID`. Web Analytics must be on for the site.
+- `jobs/news-games.js`: the well-known games a headline can name, with their US price (`data/<xbox|ps>_newsgames.json`), after each store run:
+  the site's news page shows a story's game while it's on sale.
 - `jobs/bsky-replies.js`: Bluesky posts worth answering by hand (is it worth it, what to buy), with the game's sale price: the "To answer" tab of the
   site's `/stats`. Once a day (`bsky-replies.yml`), kept in R2 at `private/bsky-replies.json`. It only reads Bluesky.
 - `.github/workflows/prerender.yml` (Game pages): after each Xbox, PlayStation and Media run, makes every game page in every language
