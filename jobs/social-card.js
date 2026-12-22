@@ -24,7 +24,7 @@ const PLAT = {
   ps: { name: "PlayStation", c1: "#8fd0ff", c2: "#3d8bff", c3: "#2350d8", bg: "#0a1222", line: "#233656", mute: "#93a6c4" }
 };
 // one deal: the game's art filling the picture, with the store's logo (no name) on it; no site address, which makes it
-// look like a bot's post (the discount is in the post's text).
+// look like a bot's post. The portrait ones (Instagram, Pinterest) also have the price and discount (labelOf).
 // fit "cover": the art fills it all (cropped to the shape; a portrait picture (Instagram, Pinterest) keeps the art's top, its
 // sides edge to edge, and only the bottom is cut, where the title isn't); "frame": the whole art on a blurred copy of itself (a
 // portrait poster on a wide picture, when the game has no wide art)
@@ -113,8 +113,15 @@ async function portraitArt(plat, it) {
   return ["", ""];
 }
 // the store logos on a deal's picture: both stores' (Xbox's first, as in the post's hashtags) when the post names both,
-// because the game is on sale on the other store too (jobs/social.js otherDeal and bothOf), else its own store's
+// because the game is on sale on the other store too (jobs/social.js otherDeal and dealOf), else its own store's
 const logosOf = (plat, it) => it.other && it.deal && PLAT[it.other.plat] && !(it.other.ends && !(Date.parse(it.other.ends) > Date.now())) ? ["xbox", "ps"] : [plat];
+// the label on the portrait pictures (Instagram, Pinterest), where the picture is seen before the text: "$20.99 · 70% off";
+// both stores at different prices or editions: "Up to 75% off" (the prices are in the text)
+function labelOf(plat, it) {
+  const d = it.deal, o = logosOf(plat, it).length > 1 ? it.other : null, pct = o ? Math.max(d.pct, o.pct) : d.pct;
+  const off = (o && o.pct !== d.pct ? "Up to " : "") + pct + "% off";
+  return o && (o.price.toFixed(2) !== d.price.toFixed(2) || o.edition) ? off : money(d.price, d.currency) + " · " + off.replace("Up", "up");
+}
 function dealHtml(plat, it, w, h, src, fit) {
   const P = PLAT[plat], s = Math.max(Math.min(w, h), w * .75),   // a landscape picture shows narrower than its width suggests: bigger marks
     r = n => Math.round(s * n), img = esc(sized(src, Math.min(1920, Math.max(w, h))));
@@ -132,10 +139,13 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
   border-radius:999px;background:rgba(8,12,18,.55);border:1px solid rgba(255,255,255,.18);backdrop-filter:blur(10px);box-shadow:0 8px 26px rgba(0,0,0,.35)}
 .plat img{height:${r(.072)}px;width:auto;display:block}
 .plat i{width:1px;align-self:stretch;margin:${r(.012)}px ${r(.02)}px;background:rgba(255,255,255,.3)}
+.price{position:absolute;left:${r(.045)}px;bottom:${r(.045)}px;padding:${r(.02)}px ${r(.034)}px;border-radius:999px;
+  background:rgba(8,12,18,.82);border:1px solid rgba(255,255,255,.18);box-shadow:0 8px 26px rgba(0,0,0,.35);font-weight:800;font-size:${r(.052)}px;line-height:1.1}
 </style></head><body>
 ${fit === "cover" ? "" : `<div class="bg"></div>`}<img class="art" src="${img}">
 <div class="sh t"></div><div class="sh b"></div>
 <div class="plat">${logosOf(plat, it).map(k => `<img src="${LOGO[k]}" alt="${PLAT[k].name}" onerror="this.parentNode.remove()">`).join("<i></i>")}</div>
+${h > w ? `<div class="price">${esc(labelOf(plat, it))}</div>` : ""}
 </body></html>`;
 }
 
@@ -145,7 +155,7 @@ const LOGO = { xbox: SITE + "/img/ph-xbox.png?v=2", ps: SITE + "/img/ph-ps.png" 
 // each network's picture, in its feed's best shape, and the art it's drawn from first (the other one framed, else)
 //   tall    1080×1350 (4:5)    Instagram
 //   poster  1000×1500 (2:3)    Pinterest
-//   wide    1600×900  (16:9)   X and Facebook
+//   wide    1600×900  (16:9)   X and Facebook; Threads and Bluesky for a game on sale on both stores
 //   link    1200×630  (1.91:1) Bluesky (its link card)
 const SHAPES = [["tall", 1080, 1350, "poster"], ["poster", 1000, 1500, "poster"], ["wide", 1600, 900, "hero"], ["link", 1200, 630, "hero"]];
 async function dealCards(name) {   // name: xbox, ps, or resend (its items say their store)
