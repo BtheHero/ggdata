@@ -6,7 +6,8 @@
 //   a big game a full price of $29.99 or more, or in those charts, or a small game nearly everyone loved (Metascore 90, 10,000 ratings)
 //   good       a Metascore of 80 or more; none yet is fine for a popular game under 2 years old
 //   not old    up to 7 years; up to 10 for a classic (Metascore 85, 20,000 ratings); up to 15 while it's in those charts
-//   a big cut  by its age: 30% in the first year, 50% up to 3 years, 65% after; 10 points less at a new lowest price
+//   a big cut  by its age: 30% in the first year, 50% up to 3 years, 55% up to 5, 65% after; 10 points less at a new lowest price, and
+//              10 less for a great game (Metascore 90); never under 30%
 //   a low price  within 10% of the lowest price it has ever had: no "deal" that was better last month
 const env = process.env;
 const POPULAR = { xbox: 3000, ps: 8000 }, NEW_POPULAR = 1000;   // players rate more on PlayStation: about the top tenth of each store's sales
@@ -42,7 +43,7 @@ function worth(g) {
   let score = wPop * popular + wNew * clamp01(1 - (age - 1) / 9) + wMc * (g.mc ? clamp01((g.mc - 75) / 20) : g.sport ? 0 : .4) +
     wPct * clamp01((pct - 30) / 60) + wChart * clamp01(g.chart || 0) + wNews * clamp01(g.news || 0);
   if (editionRank(g.title) >= 2) score *= .85;   // only a Deluxe or Ultimate Edition on sale: a better deal is needed
-  const need = (age <= 1 ? 30 : age <= 3 ? 50 : 65) - (g.newLow ? 10 : 0);
+  const need = (age <= 1 ? 30 : age <= 3 ? 50 : age <= 5 ? 55 : 65) - (g.newLow ? 10 : 0) - (g.mc >= 90 ? 10 : 0);
   const no = !(known || g.sells || (age <= 2 && rc >= NEW_POPULAR)) ? "not popular enough"
     : !(g.msrp >= 29.99 || g.sells || (g.mc >= 90 && rc >= 10000)) ? "a small game"
     : !(g.mc >= 80 || (!g.mc && age <= 2 && (g.sells || known))) ? "Metascore too low or unknown"

@@ -9,8 +9,8 @@
   | Popular | 3,000 ratings on Xbox or 8,000 on PlayStation, or in the store's best-selling, popular or most played chart; 1,000 for a game under 2 years old |
   | A big game | full price $29.99 or more, or in those charts, or a small game nearly everyone loved (Metascore 90 and 10,000 ratings) |
   | Good | Metascore 80 or more (none yet is fine for a popular game under 2 years old) |
-  | Not old | up to 7 years; up to 10 for a classic (Metascore 85, 20,000 ratings); up to 15 while it's in those charts |
-  | A big cut for its age | 30% in the first year, 50% up to 3 years, 65% after; 10 points less at a new lowest price |
+  | Not old | by its first release, not a re-release's date: up to 7 years; up to 10 for a classic (Metascore 85, 20,000 ratings); up to 15 while it's in those charts |
+  | A big cut for its age | 30% in the first year, 50% up to 3 years, 55% up to 5, 65% after; 10 points less at a new lowest price, and 10 less for a Metascore of 90 or more; never under 30% |
   | A low price | within 10% of its lowest price ever |
 
   Those that pass are ranked by popularity (25%), newness (25%), Metascore (15%), discount (15%), the charts (10%) and the news (10%), and one scoring under 0.48 isn't posted.
