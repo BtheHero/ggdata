@@ -31,9 +31,10 @@ function gamesOnSale(sales, now) {
     const e = games.get(key) || { key, title: "", rc: 0, offers: {} };
     games.set(key, e);
     e.rc = Math.max(e.rc, Number(g.rc) || 0);
+    e.mc = Math.max(e.mc || 0, Number(g.mc) || 0);
     const rank = editionRank(g.title), had = e.offers[plat];
     if (had && (had.rank < rank || had.rank === rank && had.price <= price)) continue;
-    e.offers[plat] = { plat, rank, title: String(g.title).replace(/[™®©]/g, "").trim(), price, pct: Math.round((1 - price / msrp) * 100), ends: ends || null,
+    e.offers[plat] = { plat, rank, msrp, title: String(g.title).replace(/[™®©]/g, "").trim(), price, pct: Math.round((1 - price / msrp) * 100), ends: ends || null,
       url: SITE + "/game/" + plat + "/" + encodeURIComponent(g.productId) + "/" + slug(g.title) };
   }
   for (const e of games.values()) {
@@ -57,6 +58,13 @@ function gameIn(text, games) {
   }
   return best;
 }
+
+const offersOf = g => g.offers.map(({ rank, msrp, ...o }) => o);
+// the big games on sale, most rated first: the tab has a ready-made X search for each (X's own API is paid, so its posts
+// can't be listed here). The normal edition only, and a title people would write: no bundles or one-word names
+const bigOnSale = games => [...games.values()].filter(g => g.key.includes(" ") && g.mc >= 80 &&
+  g.offers.some(o => !o.rank && o.msrp >= 29.99 && o.pct >= 40)).sort((a, b) => b.rc - a.rc).slice(0, 8)
+  .map(g => ({ title: g.title, offers: offersOf({ offers: g.offers.filter(o => !o.rank) }) }));
 
 // ---------- which posts ----------
 // Read a sentence at a time, with its end: "it was so worth it" is no question. [score, what the tab says, the words,
@@ -99,7 +107,7 @@ function judge(p, { games, me, done, now }) {
     (replies > 40 ? -1.5 : replies > 15 ? -.5 : 0) + Math.min(.5, (p.likeCount || 0) / 20);
   return { score, item: { uri: p.uri, url: "https://bsky.app/profile/" + a.handle + "/post/" + p.uri.split("/").pop(), name: a.displayName || a.handle, handle: a.handle, text: text.slice(0, 320),
     at: new Date(at).toISOString(), likes: p.likeCount || 0, replies, why: ask[1],
-    game: game ? { title: game.title, offers: game.offers.map(({ rank, ...o }) => o) } : null } };
+    game: game ? { title: game.title, offers: offersOf(game) } : null } };
 }
 // the best ones: one a person, at most 2 about the same game
 function pick(posts, ctx) {
@@ -159,10 +167,13 @@ async function main() {
   if (failed.length === queries.length) throw new Error("no search worked: the last list stays");
   const { found, items } = pick(posts, { games, me: s.did, done, now });
   console.log(games.size + " games on sale; " + new Set(posts.map(p => p.uri)).size + " posts read, " + found + " worth an answer, " + items.length + " listed (" + items.filter(i => i.game).length + " name a game on sale)");
-  if (DRY || !env.R2) return items;
-  fs.writeFileSync(tmp, JSON.stringify({ at: now, items, seen: seen.concat(items.map(i => [i.uri, now])) }));
+  // run again the same day: the day's posts stay, with the new ones after them
+  const list = (old && old.at > now - 12 * HOUR ? old.items || [] : []).concat(items).slice(0, LIST), games_ = bigOnSale(games);
+  console.log("Big games on sale: " + games_.map(g => g.title + " $" + g.offers[0].price).join(", "));
+  if (DRY || !env.R2) return list;
+  fs.writeFileSync(tmp, JSON.stringify({ at: now, items: list, games: games_, seen: seen.concat(items.map(i => [i.uri, now])) }));
   cp(tmp, KEY);
   fs.unlinkSync(tmp);
 }
-module.exports = { gamesOnSale, gameIn, judge, pick, main };
+module.exports = { gamesOnSale, gameIn, bigOnSale, judge, pick, main };
 if (require.main === module) main().catch(e => { console.log("::error::" + e.message); process.exit(1); });
