@@ -1,0 +1,37 @@
+# Which deals the social posts would pick now, and why the others are refused (jobs/deal-worth.js): the lists are in the
+# log of the "Picks" step. Posts, queues and uploads nothing. Actions → Social picks → Run workflow.
+name: Social picks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  picks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Download the sales and what was posted   # (the game pages are fetched as they're needed)
+        run: |
+          aws s3 sync s3://ggdata/data/social data/social --endpoint-url "$R2" --only-show-errors --exclude "img/*"
+          for f in xbox_sales.json ps_sales.json; do aws s3 cp "s3://ggdata/data/$f" "data/$f" --endpoint-url "$R2" --only-show-errors; done
+      - name: Picks
+        env:
+          SOCIAL_DRY_RUN: "1"
+          SOCIAL_DAILY: ${{ vars.SOCIAL_DAILY }}
+          SOCIAL_WEIGHTS: ${{ vars.SOCIAL_WEIGHTS }}
+          SOCIAL_MIN_SCORE: ${{ vars.SOCIAL_MIN_SCORE }}
+          SOCIAL_REPOST_DAYS: ${{ vars.SOCIAL_REPOST_DAYS }}
+          SOCIAL_SPORTS_WEEKLY: ${{ vars.SOCIAL_SPORTS_WEEKLY }}
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+        run: |
+          node jobs/social.js deals xbox
+          node jobs/social.js deals ps

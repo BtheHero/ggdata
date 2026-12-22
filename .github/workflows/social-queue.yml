@@ -60,6 +60,7 @@ jobs:
           SOCIAL_HOURS: ${{ vars.SOCIAL_HOURS }}
           SOCIAL_MIN_GAP: ${{ vars.SOCIAL_MIN_GAP }}
           SOCIAL_DAILY: ${{ vars.SOCIAL_DAILY }}
+          SOCIAL_REPOST_DAYS: ${{ vars.SOCIAL_REPOST_DAYS }}
         run: node jobs/social.js next
       - name: Upload what was posted
         if: always()

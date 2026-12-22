@@ -2,16 +2,26 @@
 
 `jobs/social.js` posts deals from the data the jobs already build:
 
-- **Deals**: **3 a day on each store** (Xbox and PlayStation), picked by the scheduled store runs, from two kinds of deal:
-  - *big deals on great games*: at least 75% off, a Metascore of 83 or more and at least 2,000 ratings in the store (a game in the week's top 5 deals that came out in the last 2 years needs only 50% off);
-  - *games people are buying or talking about*: in the store's charts (best-selling, trending, most played, trending deals, deals on new releases, the site's most wishlisted) or in the game news, at least 40% off, a Metascore of 75 or more (or none yet), and 500+ store ratings or out in the last 2 years.
+- **Deals**: **at most 3 a day on each store** (Xbox and PlayStation), picked by the scheduled store runs, and fewer (or none) when fewer are worth it: a weak deal never fills a slot. The rules are in `jobs/deal-worth.js`. A deal must pass all of these:
 
-  They're ranked by a mix of Metascore (25%), discount (20%), store ratings (15%, log scale), the charts (20%) and the news (20%):
+  | Rule | |
+  |---|---|
+  | Popular | 3,000 ratings on Xbox or 8,000 on PlayStation, or in the store's best-selling, popular or most played chart; 1,000 for a game under 2 years old |
+  | A big game | full price $29.99 or more, or in those charts, or a small game nearly everyone loved (Metascore 90 and 10,000 ratings) |
+  | Good | Metascore 80 or more (none yet is fine for a popular game under 2 years old) |
+  | Not old | up to 7 years; up to 10 for a classic (Metascore 85, 20,000 ratings); up to 15 while it's in those charts |
+  | A big cut for its age | 30% in the first year, 50% up to 3 years, 65% after; 10 points less at a new lowest price |
+  | A low price | within 10% of its lowest price ever |
+
+  Those that pass are ranked by popularity (25%), newness (25%), Metascore (15%), discount (15%), the charts (10%) and the news (10%), and one scoring under 0.48 isn't posted.
+  - **Standard editions first**: a game is judged by, and posted as, its normal edition when that's on sale. A Deluxe or Ultimate Edition is posted only when the normal one isn't on sale, and its score is cut by 15%. Listings of two games are never posted. The other store's price in a two-store post is its normal edition's too.
+  - **Once in a while**: a game is posted at most once every 60 days, on either store, and a series (Resident Evil, Final Fantasy) at most once every 14 days. The franchise sale posts are apart.
+  - **See the picks without posting**: Actions → **Social picks** → Run workflow. Its log lists what would be picked now, the next few, and the best of those refused with the reason.
   - **Charts**: each run saves the store's charts (`data/social/<xbox|ps>-charts.json`, 3 days) and compares them with about a day before: a game climbing a chart (or new to it) counts most, one that has sat at the top for months little. Until the file has a day-old copy, only the place counts.
   - **News**: each run reads the game news feeds the site's headlines page uses (IGN, GameSpot, Eurogamer, Polygon, Xbox Wire, Pure Xbox, Windows Central, PlayStation Blog, Push Square, PlayStation LifeStyle), and VGC and Insider Gaming (leaks and rumours), Gematsu (Japanese games) and GamesRadar+, and with a Reddit key (below) the week's top posts of r/GamingLeaksAndRumours, r/Games, r/xbox and r/PS5 (300+ upvotes, counting more the more upvotes they have), and keeps 14 days of headlines (`data/social/<xbox|ps>-news.json`). Headlines naming the game count, and so do headlines about a **new game in its series** (70% as much): the series name followed by a number or "remake", "remaster", "reboot", "sequel", "revival" or "game", or after "next"/"new". So "Star Wars: KOTOR Remake leaked" lifts *Knights of the Old Republic*, "Persona 6 rumour" lifts *Persona 5 Royal*, "GTA 6" lifts *GTA V*. Each site counts once; headlines of the last 2 days count fully, the week half, older ones a quarter; 4 sites make the most. A wide brand isn't a series (*Star Wars: Knights of the Old Republic* is the Knights of the Old Republic series), and a headline about PS Plus or Game Pass doesn't count as naming a game that's in it (that's catalog news, not a sale).
   - **Sports games that come out every year** (Madden, EA Sports FC, College Football, NBA 2K, MLB The Show, WWE 2K, NHL, UFC, F1…): at most 1 a week on each store, only at its lowest price yet or 60% off, and without a Metascore they get no credit for one. They top the charts all year, and would otherwise take most days' posts.
 
-  Each game is posted at most once every 15 days, on either store (a post names both stores when the game is on sale on both, so the other store's run doesn't post it again; the queue also drops a deal of a game the other store posted lately), whichever edition is on sale (the normal edition is the one posted when it qualifies, before a Deluxe, Ultimate or older-console one), games released more than 10 years ago are skipped (15 years for a game with 10,000 or more store ratings, and no limit when a new game in its series is in the news), and so are PC-only games and add-ons (passes, packs, expansions). The store run's log ("Post the big new deals…" step) lists each pick and the next few, with their charts and headlines. What the posts say is below ("What a deal post says").
+  PC-only games and add-ons (passes, packs, expansions) are skipped. When a game is on sale on both stores, one post names both. What the posts say is below ("What a deal post says").
 - **Short links**: the links in a post's text on Bluesky and Facebook are the site's own short links, `gamedealtrack.com/go/<code>` (the site's `functions/go`, from the files `data/go/<code>` in the bucket, each holding the full address, utm tags included). X's go through Buffer, which shortens them with buff.ly when that's on for the channel. Pinterest keeps the full address (it doesn't take shortened links), as do the Bluesky link card and the franchise links (already short).
 - **Franchise sale**: Wednesdays at 15:37 UTC (`.github/workflows/social-franchise.yml`), on each store the series with at least 3 of its games on sale (`jobs/franchise.js`: full games only, each once at its cheapest edition, at least 40% off and on sale 2 more days; "Halo Wars" counts as Halo, "Resident Evil Village" as Resident Evil; at least 2 of them with a Metascore or among the store's best-selling 10%; not one posted on that store in the last 60 days). Only big franchises are posted: well known apart from the sale, from how well its games sell, their Metascores and how often the news names it (`MIN_FAME` in `jobs/franchise.js`). A week with no big franchise on sale has no franchise post on that store; a manual run that names a franchise posts it anyway. The best is picked by how well its games sell and whether they're in the store's charts, their Metascores, news of a new game in the series, the discount and the number of games. The post: "The Resident Evil franchise is on sale on Xbox: 6 games from $7.99", the games by price ("Resident Evil 2, 3 and 7: $7.99"), when the sale ends. It links to the site's short `/<xbox|playstation>/franchise/<slug>` (the store's search for the franchise, on sale only, biggest discounts first), without utm tags. Pictures (`jobs/franchise-card.js`), with the store's logo and no years, Metascores or site address: Instagram gets a carousel (a cover, then the games, at most 7 a picture); X and Facebook one 1600×900 picture (6 games and "+N more" past 7; Facebook shows every game, in two pictures in one post); Bluesky a 1200×630 link card; Pinterest 1000×1500. Picked franchises: `data/social/franchise-posted.json`. See this week's pick without posting: `node jobs/franchise.js`.
 
@@ -171,13 +181,11 @@ Repository variables, if the defaults don't suit (add them to the steps' `env` i
 
 | Variable | Default | |
 |---|---|---|
-| `SOCIAL_MIN_PCT` | 75 | Discount a big deal needs |
-| `SOCIAL_TREND_MIN_PCT` | 40 | Discount a game in the charts or the news needs |
-| `SOCIAL_WEIGHTS` | 25,20,15,20,20 | The ranking's weights in percent: Metascore, discount, store ratings, charts, news |
+| `SOCIAL_MIN_SCORE` | 48 | The score (0 to 100) a deal needs: higher for fewer, bigger deals |
+| `SOCIAL_WEIGHTS` | 25,25,15,15,10,10 | The ranking's weights in percent: popularity, newness, Metascore, discount, charts, news |
+| `SOCIAL_REPOST_DAYS` | 60 | Days before a game can be posted again |
 | `SOCIAL_SPORTS_WEEKLY` | 1 | Yearly sports games a week on each store |
-| `SOCIAL_MIN_METASCORE` | 83 | Metascore the game needs |
-| `SOCIAL_MIN_RATINGS` | 2000 | Ratings the game needs in the store |
-| `SOCIAL_DAILY` | 3 | Deals a day on each store (Xbox, PlayStation), spread through the posting hours |
+| `SOCIAL_DAILY` | 3 | Deals a day at most on each store (Xbox, PlayStation), spread through the posting hours |
 | `SOCIAL_HOURS` | 13-3 | Hours (UTC) posts go out, from-to |
 | `SOCIAL_MIN_GAP` | 100 | Minutes at least between two posts |
 | `X_DAILY_CAP` | 15 | Posts a day on X (through Buffer or X's paid API) |
