@@ -24,7 +24,7 @@ jobs:
           aws s3 sync s3://ggdata/data/social data/social --endpoint-url "$R2" --only-show-errors --exclude "img/*"
           # all at once: fetched one by one as they're needed, the game pages take minutes
           aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "xbox_games_*.json" --include "ps_games_*.json" \
-            --include "*_sales.json" --include "*_home.json" --include "scores.json" --include "ps_scores.json" --include "ps_catalog.json"
+            --include "*_sales.json" --include "*_home.json" --include "scores.json" --include "ps_scores.json" --include "ps_catalog.json" --include "*_xref.json"
       - name: Picks
         env:
           SOCIAL_DRY_RUN: "1"

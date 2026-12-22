@@ -41,6 +41,10 @@ const SITE = "https://gamedealtrack.com";
 const GRAPH = "https://graph.facebook.com/" + (env.FB_GRAPH_VERSION || "v23.0");
 const DAILY = Math.max(1, Number(env.SOCIAL_DAILY || 3));   // deals posted a day on each store (Xbox, PlayStation), at most
 const REPOST_DAYS = Number(env.SOCIAL_REPOST_DAYS || 60);   // a game is posted at most once in this many days, on either store…
+// remakes that share their name with an old game still sold (editionKey, series.js): their own store date is the right one
+const REMADE = new Set(["deadspace", "residentevil2", "residentevil3", "residentevil4", "silenthill2", "demonssouls", "godofwar", "prey", "doom", "tombraider",
+  "starwarsbattlefront", "starwarsbattlefrontii", "needforspeed", "needforspeedmostwanted", "saintsrow", "mortalkombat", "callofdutymodernwarfare",
+  "thief", "systemshock", "fable", "perfectdark", "gothic", "deadrising"]);
 const SERIES_DAYS = 14;   // …and a series ("Resident Evil") once in this many
 const PIN_API = env.PINTEREST_API || "https://api.pinterest.com";   // Trial apps can be pointed at https://api-sandbox.pinterest.com
 const X_DAILY_CAP = Number(env.X_DAILY_CAP || 15);      // X bills every post: a cap on the spend
@@ -504,6 +508,13 @@ async function dealPosts(plat) {
     if (k && t && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) (relsOf[k] = relsOf[k] || []).push(t); });
   // the earliest edition within 5 years of this one: a remake of the same name ("Dead Space", 2023 and 2008) is its own game
   const firstRel = (k, t) => (relsOf[k] || []).reduce((m, x) => x < m && t - x < 5 * 365.25 * 864e5 ? x : m, t);
+  // A re-release has a store date of its own ("The Division - Definitive Edition", 2026), so the game's first release comes
+  // from the stores' full lists (jobs/lists.js: <plat>_xref.json, {game: [Metascore, first release]}): the later of the two
+  // stores' (an old game only one of them sells may just share the name). Not for REMADE games, whose old version is sold
+  // under the same name.
+  const xref = [plat, OTHER[plat]].map(p => (load(p + "_xref.json") || {}).g || {});
+  const xrefOf = title => { const k = editionKey(title), e = REMADE.has(k) ? [] : xref.map(x => x[k]).filter(Boolean);
+    return { mc: (e.find(x => x[0]) || [0])[0], rel: Math.max(0, ...e.map(x => x[1] || 0)) }; };
   // the series posted lately, on either store: "s:resident evil"
   const seriesCutoff = new Date(Date.now() - SERIES_DAYS * 864e5).toISOString().slice(0, 10);
   const seriesUsed = new Set([posted, otherPosted].flatMap(m => Object.keys(m).filter(k => k.startsWith("s:") && m[k] > seriesCutoff)));
@@ -533,6 +544,9 @@ async function dealPosts(plat) {
     const own = Date.parse(g.released || g.releaseDate);   // the store's date, when the game page has none
     if (!g.rev.rel && own && Number(String(g.released || g.releaseDate).slice(0, 4)) < 9000) g.rev.rel = own;
     if (g.rev.rel) g.rev.rel = firstRel(gameKey(g.title), g.rev.rel);
+    const x = xrefOf(g.title);
+    if (x.rel && (!g.rev.rel || x.rel < g.rev.rel)) g.rev.rel = x.rel;
+    if (!g.rev.mc) g.rev.mc = x.mc;
     g.chart = charts.score(k);
     g.news = news(g.title, (g.subs || []).length > 0 || (g.tiers || []).length > 0);
     const o = otherDeal(plat, g.title);   // as popular as on the store where it has the most ratings, when both have it on sale
