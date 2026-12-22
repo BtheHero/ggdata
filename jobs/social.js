@@ -253,8 +253,14 @@ const xlen = t => graphemes(t.replace(/https?:\/\/\S+/g, "x".repeat(23)));
 const bare = u => u.replace(/^https:\/\//, "");   // links in a text, as Bluesky and Threads show them
 const TEXTS = {
   // one store: no link in the text, the link card is it. Both stores: a normal post with a picture, both links in its text
-  bluesky(d, p, noLinks) { return paras({ body: dealBody(d, d.two && !noLinks ? u => bare(short(withUtm(u, "bluesky"))) : null), facts: factsOf(d), also: d.also,
-    tags: hash([p.gameTag].concat(d.two ? storeTags(d) : ["GameDeals", ...storeTags(d)])) }, 300); },
+  // The hashtags matter most here: Bluesky's gaming and deal feeds collect posts by #GameDeals, the store's and #Gaming, and
+  // that is how people who don't follow the account find it. Too long: the subscriptions go first, then the facts, the
+  // game's own hashtag, and only then the others.
+  bluesky(d, p, noLinks) {
+    const body = dealBody(d, d.two && !noLinks ? u => bare(short(withUtm(u, "bluesky"))) : null), facts = factsOf(d);
+    const found = ["GameDeals", ...storeTags(d), "Gaming"], tags = hash([p.gameTag, ...found]), text = (...x) => x.flat().filter(Boolean).join("\n\n");
+    return [text(body, facts, d.also, tags), text(body, facts, tags), text(body, tags), text(body, hash(found)), text(body)].find((t, i) => i === 4 || graphemes(t) <= 300);
+  },
   threads(d) { return paras({ body: dealBody(d, d.two ? u => bare(short(withUtm(u, "threads"))) : null), also: d.also,
     facts: d.mc && d.ends ? "Metascore " + d.mc + ", and the sale ends " + d.ends + "." : d.mc ? "Metascore " + d.mc + "." : d.ends ? "The sale ends " + d.ends + "." : "" }, 500); },
   facebook(d, p) { const link = u => short(withUtm(u, "facebook"));

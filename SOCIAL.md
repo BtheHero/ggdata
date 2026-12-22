@@ -37,7 +37,7 @@ The wording of every network is in `TEXTS` in `jobs/social.js`. A dry run (`SOCI
 | X | the same | in the text | #Xbox #XboxDeals |
 | Facebook | the old price in the first sentence; "Metascore 91. The sale ends Jan 5." | "See its price history: …" | #Xbox #GameDeals |
 | Threads | "Metascore 91, and the sale ends Jan 5." | link card | none (the game is the post's topic) |
-| Bluesky | Metascore 91 · Ends Jan 5 | link card | the game, #GameDeals #Xbox (more in the post's hidden tags) |
+| Bluesky | Metascore 91 · Ends Jan 5 | link card | the game, #GameDeals #Xbox #Gaming, the tags its gaming and deal feeds collect (more in the post's hidden tags) |
 | Pinterest | title "Halo: Reach Xbox Deal: 75% Off", a description in sentences, for search | the pin's link | none |
 
 **On both stores** (any edition of the game on sale on the other store for at least another day):
@@ -45,9 +45,9 @@ The wording of every network is in `TEXTS` in `jobs/social.js`. A dry run (`SOCI
 - same price and edition: "Mortal Kombat 11 is $5.99 on Xbox and PlayStation (90% off).", then "Xbox: <link>" and "PS: <link>";
 - otherwise: "Cyberpunk 2077 is on sale on PlayStation and Xbox.", then each store's price with its link under it, the cheaper store first: "PlayStation: $17.49 (75% off)". Different editions are named with their price: "Xbox: $7.49 (Standard, 85% off)".
 
-The Metascore is given only when it's the same on both consoles, the end date only when both sales end the same day, and never the old price. Threads and Bluesky get a normal post, with the 16:9 picture and both links in the text, not a link card (Bluesky falls back to a link card when the picture can't be sent or the links don't fit). The hashtags are both stores' (Instagram: the game, both stores and #XboxDeals #PSDeals). A pin links to the cheaper store. Once the other store's sale has ended, the post is the one-store one.
+The Metascore is given only when it's the same on both consoles, the end date only when both sales end the same day, and never the old price. Threads and Bluesky get a normal post, with the 16:9 picture and both links in the text, not a link card (Bluesky falls back to a link card when the picture can't be sent or the links don't fit). The hashtags are both stores' (Instagram: the game, both stores and #XboxDeals #PSDeals; Bluesky: the game, #GameDeals, both stores and #Gaming). A pin links to the cheaper store. Once the other store's sale has ended, the post is the one-store one.
 
-A text too long for its network loses its hashtags first, then the subscriptions, then the facts; never a price or a link. Instagram takes at most 5 hashtags a post (since December 2025), the franchise sale's included. The game is named in full, as the store writes it, without trademark signs or a platform in brackets.
+A text too long for its network loses its hashtags first, then the subscriptions, then the facts; never a price or a link. On Bluesky, where the hashtags are how people find the posts, they go last. Instagram takes at most 5 hashtags a post (since December 2025), the franchise sale's included. The game is named in full, as the store writes it, without trademark signs or a platform in brackets.
 
 **One at a time**: the runs above don't post straight away. They queue their posts, and **Social queue** (`.github/workflows/social-queue.yml`, every hour) posts the next one, so posts are spread over the day instead of several back to back. Posts go out between 13:00 and 3:00 UTC (8 AM to 10 PM Eastern), cut into 6 slots, one deal each, the stores taking turns: about every 2 hours 20 minutes from 13:00 UTC (8 AM Eastern). A slot with nothing waiting yet is caught up later, at least 100 minutes after the last post. A store's queue holds at most a day's deals (3): a run picks only what fits, and a game it leaves out can still be picked by a later run. The franchise sale goes first, on top of the day's deals. A post still waiting after 36 hours, or whose sale ends within 3 hours, is dropped. A manual **Social franchise** run posts right away (its options: one store, a named franchise, force to post one again).
 
