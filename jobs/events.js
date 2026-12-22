@@ -13,7 +13,8 @@ const plat = process.argv[2] === "ps" ? "ps" : "xbox";
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), "utf8")); } catch (e) { return d; } };
 const MIN_DEALS = 800, MIN_SHARE = 0.4, KEEP = 15;
 
-// key, name, when the sale can be on (month-day, from-to) and when its deals end; only: the one store that has it
+// key, name, when the sale can be on (month-day, from-to) and when its deals end; only: the one store that has it;
+// names: a store's own name for it, where it differs (Xbox calls its December sale the Countdown Sale)
 const EVENTS = [
   { key: "lunar", name: "Lunar New Year Sale", on: ["01-20", "03-05"], ends: ["01-30", "03-05"] },
   { key: "spring", name: "Spring Sale", on: ["03-05", "04-30"], ends: ["03-15", "04-30"] },
@@ -22,7 +23,7 @@ const EVENTS = [
   { key: "autumn", name: "Autumn Sale", on: ["09-10", "10-12"], ends: ["09-15", "10-12"] },
   { key: "halloween", name: "Halloween Sale", on: ["10-08", "11-08"], ends: ["10-20", "11-08"] },
   { key: "blackfriday", name: "Black Friday Sale", on: ["11-01", "12-08"], ends: ["11-15", "12-08"] },
-  { key: "holiday", name: "Holiday Sale", on: ["12-08", "01-20"], ends: ["12-20", "01-20"] }
+  { key: "holiday", name: "Holiday Sale", names: { xbox: "Countdown Sale" }, on: ["12-08", "01-20"], ends: ["12-20", "01-20"] }
 ];
 const ADDON = /^(add-?on|add-on pack|map|level|costume|vehicle|character|item|episode|season pass|virtual currency|weapons?|track|avatar|theme|soundtrack|expansion|durable|consumable)$/i;
 const ADDON_TITLE = /\b(season pass|dlc|expansion pass|soundtrack|costume|character pack|add-?on|upgrade|points|coins|currency|v-bucks|crowns)\b/i;
@@ -45,6 +46,7 @@ const live = sales.filter(g => g.productId && Number(g.price) > 0 && Number(g.ms
 let event = null;
 for (const e of EVENTS) {
   if (e.only && e.only !== plat) continue;
+  e.name = (e.names && e.names[plat]) || e.name;
   const on = windowOf(e.on);
   if (!on) continue;
   const fromYear = +on[0].slice(0, 4) + (e.ends[0] < e.on[0] ? 1 : 0);
