@@ -19,10 +19,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: Download the sales and what was posted   # (the game pages are fetched as they're needed)
+      - name: Download the sales, the game pages and what was posted
         run: |
           aws s3 sync s3://ggdata/data/social data/social --endpoint-url "$R2" --only-show-errors --exclude "img/*"
-          for f in xbox_sales.json ps_sales.json; do aws s3 cp "s3://ggdata/data/$f" "data/$f" --endpoint-url "$R2" --only-show-errors; done
+          # all at once: fetched one by one as they're needed, the game pages take minutes
+          aws s3 sync s3://ggdata/data data --endpoint-url "$R2" --only-show-errors --exclude "*" --include "xbox_games_*.json" --include "ps_games_*.json" \
+            --include "*_sales.json" --include "*_home.json" --include "scores.json" --include "ps_scores.json" --include "ps_catalog.json"
       - name: Picks
         env:
           SOCIAL_DRY_RUN: "1"
