@@ -14,6 +14,7 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `jobs/dealcounts.js`: how many game deals the site's deals page lists in each region (`<xbox|ps>_dealcounts.json`), counted
   as that page counts them and with when they end, so the home pages show the same number without loading the deals list.
   Written after every job that changes a store's deals or its regions' prices
+- `jobs/deal-worth.js`: which deals are worth a social post (SOCIAL.md)
 - `jobs/lists.js`: the site's list pages (best games of the year, kept for every year; upcoming and recent releases; publishers; free games; top Metacritic; most wanted; PS Plus new and announced) and the home page's publisher rows
 - `run.js`: runs one job (`node run.js xbox`, `node run.js media`). The Xbox job also looks up, in each region's own store,
   the prices its browse list leaves out (`xbox_gaps_<code>.json`, merged into the region's price file, with `na`: games not
