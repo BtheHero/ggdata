@@ -193,13 +193,12 @@ const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: 
 // The stores the post names, the cheaper first (the post's own store first at the same price): one, or two when the game
 // is on sale on the other store too and that sale hasn't ended. null for a post that isn't a deal (the franchise sale).
 //   same      both stores have the same edition at the same price: one sentence says it
-//   facts     mc (the Metascore; on two stores only when it's the same on both: each console has its own) and ends (the
-//             day the sale ends; on two stores only when it's the same day)
+//   ends      the day the sale ends; on two stores only when it's the same day
 //   also      "Also on PS+ Extra and Game Pass Ultimate", the subscriptions the game is in, in the stores' order
 function dealOf(p) {
   if (!p.deal) return null;
   const plat = p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
-  const own = { plat, price: p.deal.price, msrp: p.deal.msrp, currency: p.deal.currency, pct: p.deal.pct, url: p.url, mc: p.deal.mc || 0, ends: p.deal.ends,
+  const own = { plat, price: p.deal.price, msrp: p.deal.msrp, currency: p.deal.currency, pct: p.deal.pct, url: p.url, ends: p.deal.ends,
     edition: "", sub: String(p.deal.sub || "").replace(/^Also available on |\.$/g, "") };
   const o = p.other && !(p.other.ends && !(Date.parse(p.other.ends) > Date.now())) ? p.other : null;
   let stores = [own], subject = subjectOf(p, name), same = true;
@@ -218,7 +217,7 @@ function dealOf(p) {
   }
   const all = f => stores.every(x => f(x) && f(x) === f(stores[0])) ? f(stores[0]) : "";
   const subs = stores.map(x => x.sub).filter(Boolean).map(x => x.replace(/^PS Plus\b/, "PS+"));
-  return { subject, stores, same, two: stores.length > 1, mc: all(x => x.mc), ends: all(x => x.ends && Date.parse(x.ends) ? day(x.ends) : ""),
+  return { subject, stores, same, two: stores.length > 1, ends: all(x => x.ends && Date.parse(x.ends) ? day(x.ends) : ""),
     pct: Math.max(...stores.map(x => x.pct)), samePct: stores.every(x => x.pct === stores[0].pct), also: subs.length ? "Also on " + subs.join(" and ") : "" };
 }
 const storeNames = d => d.stores.map(x => PLAT[x.plat].name).join(" and ");
@@ -236,9 +235,9 @@ function dealBody(d, link, was) {
   const rows = d.stores.map(x => PLAT[x.plat].name + ": " + priceOf(x) + " (" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)" + (link ? "\n" + link(x.url) : ""));
   return [d.subject + " is on sale on " + storeNames(d) + "."].concat(link ? rows : [rows.join("\n")]);
 }
-// "Was $69.99 · Metascore 86 · Ends Jan 5" (the old price on one store only: two prices and two discounts are enough numbers)
+// "Was $69.99 · Ends Jan 5", no Metascore: it only helps pick the deals (jobs/deal-worth.js) (the old price on one store only: two prices and two discounts are enough numbers)
 const factsOf = (d, was) => [was && !d.two && d.stores[0].msrp > d.stores[0].price ? "Was " + money(d.stores[0].msrp, d.stores[0].currency) : "",
-  d.mc ? "Metascore " + d.mc : "", d.ends ? "Ends " + d.ends : ""].filter(Boolean).join(" · ");
+  d.ends ? "Ends " + d.ends : ""].filter(Boolean).join(" · ");
 const hash = tags => tags.filter(Boolean).map(t => "#" + t).join(" ");
 const storeTags = d => d.stores.map(x => PLAT[x.plat].name);
 // paragraphs, a blank line between them; when too long for the network, without the hashtags, then the subscriptions,
@@ -262,9 +261,9 @@ const TEXTS = {
     return [text(body, facts, d.also, tags), text(body, facts, tags), text(body, tags), text(body, hash(found)), text(body)].find((t, i) => i === 4 || graphemes(t) <= 300);
   },
   threads(d) { return paras({ body: dealBody(d, d.two ? u => bare(short(withUtm(u, "threads"))) : null), also: d.also,
-    facts: d.mc && d.ends ? "Metascore " + d.mc + ", and the sale ends " + d.ends + "." : d.mc ? "Metascore " + d.mc + "." : d.ends ? "The sale ends " + d.ends + "." : "" }, 500); },
+    facts: d.ends ? "The sale ends " + d.ends + "." : "" }, 500); },
   facebook(d, p) { const link = u => short(withUtm(u, "facebook"));
-    return paras({ body: dealBody(d, d.two ? link : null, true), facts: [d.mc ? "Metascore " + d.mc + "." : "", d.ends ? "The sale ends " + d.ends + "." : ""].filter(Boolean).join(" "), also: d.also,
+    return paras({ body: dealBody(d, d.two ? link : null, true), facts: d.ends ? "The sale ends " + d.ends + "." : "", also: d.also,
       link: d.two ? "" : "See its price history: " + link(p.url), tags: hash(d.two ? storeTags(d) : [...storeTags(d), "GameDeals"]) }, 5000); },
   // links in captions aren't clickable on Instagram: point to the link in the bio
   instagram(d, p) { return paras({ body: dealBody(d, null), facts: factsOf(d, true), also: d.also, link: "Link in bio: gamedealtrack.com",
@@ -336,10 +335,9 @@ const subjectOf = (p, name) => String(name).replace(/[™®©](?=[A-Za-z0-9])/g,
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
   const sub = subLine(plat, g.tiers), other = otherDeal(plat, g.title);
-  if (other) other.mc = reviewsOf(other.plat, other.id).mc;
   return { plat, key: g.productId, name: g.title, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, g.title, p.price, p.currency, pct, g.saleEnds), line: sub,
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, gameTag: gameTag(g.title), ends: g.saleEnds || "",
-    deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub, mc: (g.rev || reviewsOf(plat, g.productId)).mc },   // for its pictures (jobs/social-card.js deals)
+    deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub },   // for its pictures (jobs/social-card.js deals)
     other };
 }
 // ---------- trending: the store's charts, rising games and the news ----------

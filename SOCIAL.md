@@ -33,11 +33,11 @@ The wording of every network is in `TEXTS` in `jobs/social.js`. A dry run (`SOCI
 
 | Network | Facts | Link | Hashtags |
 |---|---|---|---|
-| Instagram | Was $39.99 · Metascore 91 · Ends Jan 5 | "Link in bio" | the game, #Xbox #XboxDeals #GameDeals |
+| Instagram | Was $39.99 · Ends Jan 5 | "Link in bio" | the game, #Xbox #XboxDeals #GameDeals |
 | X | the same | in the text | #Xbox #XboxDeals |
-| Facebook | the old price in the first sentence; "Metascore 91. The sale ends Jan 5." | "See its price history: …" | #Xbox #GameDeals |
-| Threads | "Metascore 91, and the sale ends Jan 5." | link card | none (the game is the post's topic) |
-| Bluesky | Metascore 91 · Ends Jan 5 | link card | the game, #GameDeals #Xbox #Gaming, the tags its gaming and deal feeds collect (more in the post's hidden tags) |
+| Facebook | the old price in the first sentence; "The sale ends Jan 5." | "See its price history: …" | #Xbox #GameDeals |
+| Threads | "The sale ends Jan 5." | link card | none (the game is the post's topic) |
+| Bluesky | Ends Jan 5 | link card | the game, #GameDeals #Xbox #Gaming, the tags its gaming and deal feeds collect (more in the post's hidden tags) |
 | Pinterest | title "Halo: Reach Xbox Deal: 75% Off", a description in sentences, for search | the pin's link | none |
 
 **On both stores** (any edition of the game on sale on the other store for at least another day):
@@ -45,7 +45,7 @@ The wording of every network is in `TEXTS` in `jobs/social.js`. A dry run (`SOCI
 - same price and edition: "Mortal Kombat 11 is $5.99 on Xbox and PlayStation (90% off).", then "Xbox: <link>" and "PS: <link>";
 - otherwise: "Cyberpunk 2077 is on sale on PlayStation and Xbox.", then each store's price with its link under it, the cheaper store first: "PlayStation: $17.49 (75% off)". Different editions are named with their price: "Xbox: $7.49 (Standard, 85% off)".
 
-The Metascore is given only when it's the same on both consoles, the end date only when both sales end the same day, and never the old price. Threads and Bluesky get a normal post, with the 16:9 picture and both links in the text, not a link card (Bluesky falls back to a link card when the picture can't be sent or the links don't fit). The hashtags are both stores' (Instagram: the game, both stores and #XboxDeals #PSDeals; Bluesky: the game, #GameDeals, both stores and #Gaming). A pin links to the cheaper store. Once the other store's sale has ended, the post is the one-store one.
+The end date is given only when both sales end the same day, and never the old price. Threads and Bluesky get a normal post, with the 16:9 picture and both links in the text, not a link card (Bluesky falls back to a link card when the picture can't be sent or the links don't fit). The hashtags are both stores' (Instagram: the game, both stores and #XboxDeals #PSDeals; Bluesky: the game, #GameDeals, both stores and #Gaming). A pin links to the cheaper store. Once the other store's sale has ended, the post is the one-store one.
 
 A text too long for its network loses its hashtags first, then the subscriptions, then the facts; never a price or a link. On Bluesky, where the hashtags are how people find the posts, they go last. Instagram takes at most 5 hashtags a post (since December 2025), the franchise sale's included. The game is named in full, as the store writes it, without trademark signs or a platform in brackets.
 
