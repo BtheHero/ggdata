@@ -60,6 +60,9 @@ Scheduled jobs that collect game store data (prices, sales, add-ons) and publish
 - `.github/workflows/prerender.yml` (Game pages): after each Xbox, PlayStation and Media run, makes every game page in every language
   with the site's own code (gtracker `tools/prerender.mjs`) and uploads them to the bucket's `pages/` folder (`tools/upload-pages.js`),
   where the site serves them from. Secret: `SITE_REPO_TOKEN` (fine-grained token, read access to the gtracker repository's contents)
+- `jobs/indexnow.mjs`: tells Bing and the other IndexNow search engines which English game pages changed price, after each Game
+  pages run: only the pages the sitemaps offer, at most 500 a day (repository variable `INDEXNOW_DAILY`; 0 stops it), the best
+  known games first. The key is the site's (`<key>.txt` in gtracker); what was sent is in R2 at `private/indexnow.json`
 - `tools/site-files.js`: smaller copies of each region's price file for the site, made by `tools/upload.js push` whenever a
   price file changes (only the copies that differ from the bucket's are uploaded; the jobs never download them):
   `site/<plat>_prices_<code>.json` (without `ed`, `was`, `xwas`, `gap`, which only these jobs read) for the list pages, and
