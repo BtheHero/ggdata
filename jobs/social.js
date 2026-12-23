@@ -168,7 +168,16 @@ const subLine = (plat, tiers) => { const n = subName(plat, tiers); return n ? "A
 // again when it's posted.
 const OTHER = { xbox: "ps", ps: "xbox" }, otherSales = {};
 const EDITION_NAME = /\b((?:standard|deluxe|digital deluxe|ultimate|premium|gold|complete|definitive|game of the year|goty|enhanced|anniversary|cross-gen|legendary|special|collector[’']?s|launch|vault|platinum)\s+(?:edition|bundle|version))\s*$/i;
-const plainTitle = t => String(t).replace(/[™®©]/g, "").replace(/\s*\((xbox[^)]*|ps[45][^)]*|pc|windows)\)\s*$/i, "").replace(/\s+/g, " ").trim().toLowerCase();
+// a title without the consoles at its end: "(PlayStation®5)", "XBOX One & XBOX Series X|S", "- PS4 & PS5", "for Xbox One".
+// The post names the stores itself, and an Xbox title says nothing true of PlayStation
+const CONSOLE = "(?:xbox series x\\s?(?:[|&\\/]\\s?(?:xbox series )?s)?|xbox series|xbox one|xbox 360|xbox|ps ?[45]|playstation ?[45]|windows(?: 1[01])?|pc)";
+const CONSOLES_END = new RegExp("(?:\\s*[-–—:|,]\\s*|\\s+)(?:for\\s+)?[(\\[]?" + CONSOLE + "(?:\\s*(?:[&+,\\/|]|and)\\s*" + CONSOLE + ")*(?:\\s+(?:version|edition))?[)\\]]?\\s*$", "i");
+const noConsoles = t => {
+  const n = String(t).replace(/[™®©](?=[A-Za-z0-9])/g, " ").replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").trim();
+  const c = n.replace(/\s*\((xbox[^)]*|ps ?[45][^)]*|playstation ?[45][^)]*|pc|windows[^)]*)\)\s*$/i, "").replace(CONSOLES_END, "");
+  return (c === n ? n : c.replace(/[\s\-–—:|,&]+$/, "")) || n;
+};
+const plainTitle = t => noConsoles(t).toLowerCase();
 function otherDeal(plat, title) {
   const o = OTHER[plat];
   if (!otherSales[o]) {   // the other store's games on sale: the normal edition of each when it's on sale, else the cheapest
@@ -184,7 +193,7 @@ function otherDeal(plat, title) {
   }
   const g = ADDON_TITLE.test(title) ? null : otherSales[o][editionKey(title)];
   if (!g) return null;
-  const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(String(g.title).replace(/[™®©]/g, ""));
+  const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(noConsoles(g.title));
   return { plat: o, id: g.productId, price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
     edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", title: g.title, url: pageUrl(o, g.productId, g.title), sub: subName(o, g.tiers) };
 }
@@ -205,10 +214,10 @@ function dealOf(p) {
   if (o) {
     // each store's edition ("" a plain one). The same on both: the subject names it ("Red Dead Redemption 2 Ultimate
     // Edition"). Not the same: the subject is the game, and each store's edition is named with its price
-    const edOf = t => ((EDITION_NAME.exec(String(t).replace(/[™®©]/g, "")) || [])[1] || "").replace(/\b\w/g, c => c.toUpperCase());
+    const edOf = t => ((EDITION_NAME.exec(noConsoles(t)) || [])[1] || "").replace(/^(digital )?standard .*/i, "").replace(/\b\w/g, c => c.toUpperCase());
     const ownEd = edOf(name), otherEd = o.title ? edOf(o.title) : o.edition || ownEd, sameEd = otherEd === ownEd;
     const label = e => (e || "Standard").replace(/ Edition$/, "");
-    if (!sameEd) subject = subjectOf(p, name.replace(/[™®©]/g, "").replace(EDITION_NAME, "").replace(/[\s:\-–—|,]+$/, ""));
+    if (!sameEd) subject = subjectOf(p, noConsoles(name).replace(EDITION_NAME, "").replace(/[\s:\-–—|,]+$/, ""));
     stores = [{ ...own, edition: sameEd ? "" : label(ownEd) }, { ...o, edition: sameEd ? "" : label(otherEd) }];
     // one price for both only when it's the same edition: "Digital Deluxe Edition is $39.99 on PlayStation and Xbox"
     // would be wrong for a plain game on Xbox
@@ -317,7 +326,7 @@ function short(url) {
 // when the name is one word ("#Cyberpunk2077", "#GrandTheftAutoV", "#BatmanArkhamKnight", "#MaddenNFL27", "#FinalFantasyVIIRebirth";
 // "#KnightsOfTheOldRepublic" for "Star Wars: Knights of the Old Republic"), "" when that's too short or long to be one
 function gameTag(title) {
-  const parts = String(title).replace(/[™®©]/g, "").replace(/ \+ .*$/, "").replace(EDITION_WORDS, " ").replace(/^\s*ea sports fc\b/i, "EA FC")
+  const parts = noConsoles(title).replace(/ \+ .*$/, "").replace(EDITION_WORDS, " ").replace(/^\s*ea sports fc\b/i, "EA FC")
     .replace(/^\s*(ea sports|tom clancy[’']s|sid meier[’']s)\s+/i, "")
     .split(/:| - | – | — /).map(x => x.trim()).filter(Boolean);
   let main = parts[1] && BRANDS.has(words(parts[0]).trim()) ? parts[1] : parts[0] || "";
@@ -330,12 +339,13 @@ function gameTag(title) {
 // how a deal post names the game, at the start: its name as the store writes it, without trademark signs or a platform
 // in brackets (no hashtag: the game's own goes with the post's other hashtags). A franchise post isn't a deal: it keeps
 // its own text.
-const subjectOf = (p, name) => String(name).replace(/[™®©](?=[A-Za-z0-9])/g, " ").replace(/[™®©]/g, "").replace(/\s{2,}/g, " ").replace(/\s*\((xbox[^)]*|ps[45][^)]*|pc|windows)\)\s*$/i, "").trim();
+// "Standard Edition" is left out too: a game's plain name says it
+const subjectOf = (p, name) => { const n = noConsoles(name); return n.replace(/\s*[-–—:|,(]?\s*\b(digital )?standard( digital)? edition\)?\s*$/i, "") || n; };
 // one deal's post (and its picture's facts: jobs/social-card.js deals)
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
   const sub = subLine(plat, g.tiers), other = otherDeal(plat, g.title);
-  return { plat, key: g.productId, name: g.title, title: g.title + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, g.title, p.price, p.currency, pct, g.saleEnds), line: sub,
+  return { plat, key: g.productId, name: g.title, title: noConsoles(g.title) + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, noConsoles(g.title), p.price, p.currency, pct, g.saleEnds), line: sub,
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, gameTag: gameTag(g.title), ends: g.saleEnds || "",
     deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub },   // for its pictures (jobs/social-card.js deals)
     other };
