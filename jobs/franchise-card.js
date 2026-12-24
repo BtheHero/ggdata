@@ -4,7 +4,7 @@
 //   FRANCHISE_STORE=xbox|ps, FRANCHISE_PICK=<name>   (a manual run) one store only, that franchise (jobs/franchise.js)
 //
 // Writes data/social/img/<plat>-fr-<date>-<shape>.jpg, served by the site at /social-img/<name>:
-//   cover     1080×1350  the franchise's covers as a wall, its name, how many games and from what price (Instagram's first)
+//   cover     1080×1350  the franchise's covers as a wall, its name, how many games (Instagram's first)
 //   page<N>   1080×1350  its games, oldest first, at most 7 a picture (Instagram's carousel after the cover)
 //   wide      1600×900   the name and its games in one picture, 6 and "+N more" past 7 (X, Facebook)
 //   wide<N>   1600×900   one per page when there are more than 7 games (Facebook shows them all, in one post)
@@ -31,7 +31,7 @@ body{width:${w}px;height:${h}px;overflow:hidden;font-family:Figtree,sans-serif;c
 const row = (plat, g, w) => `<div class="r"><img src="${esc(img(g.image || g.sq, w))}"><div class="n">${esc(g.name)}</div>` +
   `<div class="p"><b>${money(g.price, g.currency)}</b><span>-${pct(g)}%</span></div></div>`;
 
-// the cover: the franchise's covers behind, its name, how many games and from what price
+// the cover: the franchise's covers behind, its name, how many games
 function cover(fr) {
   const P = PLAT[fr.plat];
   return head(1080, 1350, P) + `
@@ -42,11 +42,11 @@ function cover(fr) {
 .t{position:absolute;left:70px;right:70px;bottom:90px}
 .t small{display:block;font:800 30px Figtree;letter-spacing:.14em;text-transform:uppercase;color:#ffcf5a}
 .t h1{margin:14px 0 22px;font:900 ${fr.name.length > 14 ? 104 : 118}px/.98 Figtree;letter-spacing:-.03em}
-.t p{font:700 44px/1.25 Figtree}.t p b{font:800 44px Unbounded;color:${P.c1}}
+.t p{font:700 44px/1.25 Figtree}
 </style></head><body>
 <div class="wall">${wallOf(fr, 12).map(g => `<div style="background-image:url('${esc(img(g.image || g.sq, 400))}')"></div>`).join("")}</div><div class="fade"></div>
 ${badge(fr.plat)}
-<div class="t"><small>Franchise sale</small><h1>${esc(fr.name)}</h1><p>${fr.games.length} games on sale, from <b>${money(fr.from, fr.currency)}</b></p></div>
+<div class="t"><small>Franchise sale</small><h1>${esc(fr.name)}</h1><p>${fr.games.length} games on sale</p></div>
 </body></html>`;
 }
 
@@ -80,7 +80,7 @@ function combo(fr, w, h, games, more) {
 .t{position:absolute;left:${pad}px;right:${pad}px;bottom:${wide ? pad : 40}px}
 .t small{display:block;font:800 ${wide ? 26 : 24}px Figtree;letter-spacing:.14em;text-transform:uppercase;color:#ffcf5a}
 .t h1{margin:10px 0 14px;font:900 ${wide ? (big ? 74 : 84) : (big ? 84 : 96)}px/.98 Figtree;letter-spacing:-.03em}
-.t p{font:700 34px/1.25 Figtree}.t p b{font:800 1em Unbounded;color:${P.c1}}
+.t p{font:700 34px/1.25 Figtree}
 .ls{position:absolute;${wide ? `right:${pad}px;top:${pad}px;bottom:${pad}px;width:${listW - pad * 1.5}px` : `left:${pad}px;right:${pad}px;top:${hd + 40}px;bottom:${pad}px`};
   display:grid;grid-template-rows:repeat(${n},${rh}px);gap:10px;align-content:center}
 .r{display:flex;align-items:center;gap:16px;padding:${Math.round(rh * .09)}px 18px ${Math.round(rh * .09)}px ${Math.round(rh * .09)}px;border-radius:16px;background:rgba(255,255,255,.045);border:1px solid ${P.line};min-width:0}
@@ -91,7 +91,7 @@ function combo(fr, w, h, games, more) {
 </style></head><body>
 <div class="side"><div class="wall">${wallOf(fr, 12).map(g => `<div style="background-image:url('${esc(img(g.image || g.sq, 300))}')"></div>`).join("")}</div><div class="fade"></div>
 ${badge(fr.plat)}
-<div class="t"><small>Franchise sale</small><h1>${esc(fr.name)}</h1><p>${fr.games.length} games on sale, from <b>${money(fr.from, fr.currency)}</b></p></div></div>
+<div class="t"><small>Franchise sale</small><h1>${esc(fr.name)}</h1><p>${fr.games.length} games on sale</p></div></div>
 <div class="ls">${games.map(g => row(fr.plat, g, 240)).join("")}${more ? `<div class="r more">+${more} more ${esc(fr.name)} games on sale</div>` : ""}</div>
 </body></html>`;
 }

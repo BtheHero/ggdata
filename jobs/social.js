@@ -4,7 +4,7 @@
 //                                       games (jobs/deal-worth.js), each game once every REPOST_DAYS; at most
 //                                       SOCIAL_DAILY deals a day per store (default 3), fewer when fewer are worth it
 //   node jobs/social.js franchise       once a week: the week's franchise sale on each store ("The Resident Evil franchise
-//                                       is on sale on Xbox: 6 games from $7.99"; jobs/franchise.js, after jobs/franchise-card.js)
+//                                       is on sale on Xbox: 6 games"; jobs/franchise.js, after jobs/franchise-card.js)
 //   node jobs/social.js next            every hour: posts the next waiting post, if the last one is far enough behind
 //
 // The first two don't post: they queue (see "the queue" below), so posts go out one at a time through the day instead
@@ -237,16 +237,15 @@ const priceOf = x => money(x.price, x.currency);
 //   both, same price: "Mortal Kombat 11 is $5.99 on PlayStation and Xbox (90% off)." / "" / "PS: <link>" / "Xbox: <link>"
 //   both, not same:   "Mortal Kombat 11 is on sale on PlayStation and Xbox." / "" / "PlayStation: $5.99 (90% off)" / "<link>"
 //                     / "" / "Xbox: $8.99 (85% off)" / "<link>", with the editions when they differ: "$8.99 (Deluxe, 85% off)"
-function dealBody(d, link, was) {
+function dealBody(d, link) {
   const [a] = d.stores;
-  if (d.same) return [d.subject + " is " + priceOf(a) + " on " + storeNames(d) + (was && !d.two && a.msrp > a.price ? ", down from " + money(a.msrp, a.currency) : "") + " (" + offOf(d) + ")."]
+  if (d.same) return [d.subject + " is " + priceOf(a) + " on " + storeNames(d) + " (" + offOf(d) + ")."]
     .concat(d.two && link ? [d.stores.map(x => (x.plat === "ps" ? "PS" : PLAT[x.plat].name) + ": " + link(x.url)).join("\n")] : []);
   const rows = d.stores.map(x => PLAT[x.plat].name + ": " + priceOf(x) + " (" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)" + (link ? "\n" + link(x.url) : ""));
   return [d.subject + " is on sale on " + storeNames(d) + "."].concat(link ? rows : [rows.join("\n")]);
 }
-// "Was $69.99 · Ends Jan 5", no Metascore: it only helps pick the deals (jobs/deal-worth.js) (the old price on one store only: two prices and two discounts are enough numbers)
-const factsOf = (d, was) => [was && !d.two && d.stores[0].msrp > d.stores[0].price ? "Was " + money(d.stores[0].msrp, d.stores[0].currency) : "",
-  d.ends ? "Ends " + d.ends : ""].filter(Boolean).join(" · ");
+// "Ends Jan 5". Never the full price (the price and the discount say enough) or the Metascore (it only helps pick the deals: jobs/deal-worth.js)
+const factsOf = d => d.ends ? "Ends " + d.ends : "";
 const hash = tags => tags.filter(Boolean).map(t => "#" + t).join(" ");
 const storeTags = d => d.stores.map(x => PLAT[x.plat].name);
 // paragraphs, a blank line between them; when too long for the network, without the hashtags, then the subscriptions,
@@ -272,19 +271,19 @@ const TEXTS = {
   threads(d) { return paras({ body: dealBody(d, d.two ? u => bare(short(withUtm(u, "threads"))) : null), also: d.also,
     facts: d.ends ? "The sale ends " + d.ends + "." : "" }, 500); },
   facebook(d, p) { const link = u => short(withUtm(u, "facebook"));
-    return paras({ body: dealBody(d, d.two ? link : null, true), facts: d.ends ? "The sale ends " + d.ends + "." : "", also: d.also,
+    return paras({ body: dealBody(d, d.two ? link : null), facts: d.ends ? "The sale ends " + d.ends + "." : "", also: d.also,
       link: d.two ? "" : "See its price history: " + link(p.url), tags: hash(d.two ? storeTags(d) : [...storeTags(d), "GameDeals"]) }, 5000); },
   // links in captions aren't clickable on Instagram: point to the link in the bio
-  instagram(d, p) { return paras({ body: dealBody(d, null), facts: factsOf(d, true), also: d.also, link: "Link in bio: gamedealtrack.com",
+  instagram(d, p) { return paras({ body: dealBody(d, null), facts: factsOf(d), also: d.also, link: "Link in bio: gamedealtrack.com",
     tags: hash([p.gameTag, ...storeTags(d), ...d.stores.map(x => PLAT[x.plat].tags[1]), d.two ? "" : "GameDeals"].filter(Boolean).slice(0, IG_TAGS)) }, 2200); },
   x(d, p) { const link = u => withUtm(u, "x");
-    return paras({ body: dealBody(d, d.two ? link : null), facts: factsOf(d, true), also: d.also, link: d.two ? "" : link(p.url),
+    return paras({ body: dealBody(d, d.two ? link : null), facts: factsOf(d), also: d.also, link: d.two ? "" : link(p.url),
       tags: hash(d.two ? storeTags(d) : PLAT[d.stores[0].plat].tags.slice(0, 2)) }, 280, xlen); },
   // found by search long after: a title and sentences with the words people search for
   pinterest(d) { const [a] = d.stores, at = x => PLAT[x.plat].name + " (" + priceOf(x) + ", " + (x.edition ? x.edition + ", " : "") + x.pct + "% off)";
     return (d.subject + (d.two ? " is on sale on " + (d.same ? storeNames(d) + " at " + priceOf(a) + " (" + offOf(d) + ")." : d.stores.map(at).join(" and ") + ".") +
         " See price history and current prices on GameDealTrack."
-      : " is on sale for " + storeNames(d) + " at " + priceOf(a) + (a.msrp > a.price ? ", down from " + money(a.msrp, a.currency) : "") + ". See its price history and current price on GameDealTrack.") +
+      : " is on sale for " + storeNames(d) + " at " + priceOf(a) + " (" + offOf(d) + "). See its price history and current price on GameDealTrack.") +
       (d.also ? " " + d.also + "." : "")).slice(0, 500); }
 };
 const IG_TAGS = 5;   // Instagram's limit since December 2025
@@ -605,7 +604,7 @@ async function dealPosts(plat) {
 }
 
 // the week's franchise sale on each store (jobs/franchise.js picks it, jobs/franchise-card.js draws it and writes
-// data/social/franchise-<plat>.json): "The Resident Evil franchise is on sale on Xbox: 6 games from $7.99", the games by
+// data/social/franchise-<plat>.json): "The Resident Evil franchise is on sale on Xbox: 6 games", the games by
 // price, when the sale ends; its link the site's short /<store>/franchise/<slug> (the store's search, those games on sale)
 function franchisePosts() {
   const posted = read("social/franchise-posted.json", {}), posts = [];
@@ -615,16 +614,16 @@ function franchisePosts() {
     if (!fr || !pics) continue;
     const key = plat + ":" + fr.key, last = posted[key];
     if (last && Date.now() - Date.parse(last) < 30 * 864e5 && env.SOCIAL_FORCE !== "1") continue;   // queued already (jobs/franchise.js: 60 days)
-    const F = require("./franchise.js"), store = PLAT[plat].name, n = fr.games.length, from = money(fr.from, fr.currency);
+    const F = require("./franchise.js"), store = PLAT[plat].name, n = fr.games.length;
     const lines = F.priceLines(fr), ends = fr.ends ? "Sale ends " + F.fmtDay(fr.ends) + "." : "";
     const tag = gameTag(fr.name) || fr.name.replace(/[^A-Za-z0-9]/g, ""), deals = plat === "ps" ? "PlayStationDeals" : "XboxDeals";
     posts.push({ key, store: plat, title: fr.name + " games on sale on " + store, list: true,   // its text ends in a list of games
-      head: "The " + fr.name + " franchise is on sale on " + store + ": " + n + " games from " + from,
+      head: "The " + fr.name + " franchise is on sale on " + store + ": " + n + " games",
       line: "\n" + lines.join("\n") + (ends ? "\n\n" + ends : ""),
       url: F.franchiseUrl(fr), image: fr.games[0].image, ends: fr.ends, gameTag: tag, tags: [tag, deals, "GameDeals"],
       igTags: [tag, deals, "GameDeals", plat === "ps" ? "PS5" : "Xbox", "Gaming"],
-      desc: n + " games from " + from + ". Prices, price history and where to play on GameDealTrack",
-      pin: { title: fr.name + " games on sale on " + store + ": " + n + " games from " + from,
+      desc: n + " games on sale. Prices, price history and where to play on GameDealTrack",
+      pin: { title: n + " " + fr.name + " games on sale on " + store,
         description: lines.map(l => l.replace(/: (\S+)$/, " for $1")).join(", ") + "." + (ends ? " " + ends : "") + "\n#" + tag + " #" + deals },
       card: pics });
   }
