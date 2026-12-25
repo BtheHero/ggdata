@@ -14,8 +14,11 @@
 //                 `cat` catalog, monthly or classics), and games announced (each with `on`, the day it joins, and `tier`)
 //                 for PS Plus (the PlayStation Blog, and the page's later dates) that aren't in it yet
 //   data/<xbox|ps>_best_<year>.json   {year, updatedAt, games}: the year's 50 best games by Metascore (released on this
-//                 store that year, one per game, as its standard edition; the other store's Metascore when this one has none). Updated through the year and in January (late reviews); then it's kept as it is.
-//   data/<xbox|ps>_xref.json   {g: {game: [Metascore, first release]}}: read by the other store's lists (best of the year)
+//                 store that year, one per game, as its standard edition, not the re-releases of older games: isRerelease;
+//                 the other store's Metascore when this one has none). Updated through the year and in January (late
+//                 reviews); then it's kept as it is.
+//   data/<xbox|ps>_xref.json   {g: {game: [Metascore, first release]}, s: {Metacritic page: first release}}: read by the
+//                 other store's lists (best of the year)
 //   <xbox|ps>_home.json sections.pubsale: a row for each big publisher (PUB_ROWS) with PUB_MIN or more games on sale
 //                 (id: its publisher page, "row-<key>" in <xbox|ps>_pubgames.json);
 //                 sections.acclaimed: the acclaimed studios' upcoming games (the same as the lists'), for the home page's row;
@@ -163,8 +166,12 @@ const meta = mains.filter(id => mcOf(games[id]) > 0 && relOf(games[id]) <= NOW).
 // Xbox in 2026 is in Xbox's 2026 list.)
 const OTHER = PS ? "xbox" : "ps";
 const firstRel = Object.create(null), xmc = Object.create(null);   // game key -> first release (any edition), best Metascore
+// Metacritic page -> first release of any product matched to it: one page for all of a game's editions, whatever their names
+const pageOf = g => Array.isArray(g.mc) && g.mc[1] ? String(g.mc[1]) : "", pageRel = Object.create(null);
 ids.forEach(id => {
   const g = games[id];
+  // (bundles too: a store may have the game itself in one only, "Black Ops 6 - Cross-Gen Bundle")
+  if (!g.a && !g.kd && relOf(g) && pageOf(g)) pageRel[pageOf(g)] = Math.min(pageRel[pageOf(g)] || Infinity, relOf(g));
   if (!isGame(g)) return;
   const k = gid(id);
   if (relOf(g)) firstRel[k] = Math.min(firstRel[k] || Infinity, relOf(g));
@@ -172,25 +179,34 @@ ids.forEach(id => {
 });
 const xrefOut = {};
 mains.forEach(id => { const k = editionKey(games[id].t), q = gid(id); if (k && (xmc[q] || firstRel[q])) xrefOut[k] = [xmc[q] || 0, firstRel[q] || 0]; });
-write(plat + "_xref.json", { updatedAt: new Date().toISOString(), plat, g: xrefOut });
-const other = Object.create(null);
+write(plat + "_xref.json", { updatedAt: new Date().toISOString(), plat, g: xrefOut, s: pageRel });
+const other = Object.create(null), otherPage = Object.create(null);
 const ox = read(OTHER + "_xref.json", null);
-if (ox && ox.g) Object.keys(ox.g).forEach(k => { other[k] = ox.g[k]; });
+if (ox && ox.g) { Object.keys(ox.g).forEach(k => { other[k] = ox.g[k]; }); Object.assign(otherPage, ox.s || {}); }
 else (read(OTHER + "_lists.json", {}).meta || []).forEach(e => { const k = editionKey(e.title); if (k) other[k] = [Number(e.mc) || 0, Date.parse(e.released) || 0]; });   // (before the other store's first xref file)
 const otherOf = id => other[editionKey(games[id].t)] || null;
 console.log("Lists: " + Object.keys(other).length + " games from the " + OTHER + " store to compare with");
 
 // ---------- best of the year (kept for every year) ----------
 const year = new Date(NOW).getUTCFullYear();
+// An older game sold again isn't one of the year's games: a remaster, an "HD" version or a collection by its name; a new
+// edition of a game this store already had (the same Metacritic page: "Crusader Kings III: New Player's Choice"); a game the
+// other store has had since before last year (Hollow Knight listed anew in 2026). One out there last year still counts: a new
+// game that took some months to reach this store.
+const REMADE = /\b(remaster(ed)?|redux|remix|hd|collection|compilation|trilogy|anthology)\b/i;
+const isRerelease = (id, y) => {
+  const g = games[id], from = Date.UTC(y, 0, 1), before = Date.UTC(y - 1, 0, 1), p = pageOf(g), o = (otherOf(id) || [])[1];
+  return REMADE.test(g.t) || p && pageRel[p] < from || o > 0 && o < before || p && otherPage[p] < before;
+};
 function bestOf(y) {
   const from = Date.UTC(y, 0, 1), to = Date.UTC(y + 1, 0, 1);
-  // a game counts in the year it was first released on this store (its earliest edition here): a game out on the other
-  // store years earlier still counts the year it reached this one, and one this store hasn't released yet doesn't count
+  // a game counts in the year it was first released on this store (its earliest edition here); one this store hasn't
+  // released yet doesn't count
   const first = id => firstRel[gid(id)];
   // its Metascore on this store, else the other store's for the same game (the game itself has to be on this store)
   const mc = id => mcOf(games[id]) || xmc[gid(id)] || (otherOf(id) || [0])[0];
   // ranked by the game's best-known edition (its ratings), shown as its standard edition
-  return mains.filter(id => { const t = first(id); return mc(id) > 0 && t >= from && t < to && t <= NOW; })
+  return mains.filter(id => { const t = first(id); return mc(id) > 0 && t >= from && t < to && t <= NOW && !isRerelease(id, y); })
     .sort((a, b) => mc(b) - mc(a) || rc(b) - rc(a)).slice(0, BEST_N)
     .map(id => { const sid = standard[gid(id)] || id; return clean(Object.assign(entry(sid, games[sid]), { mc: mc(id), rc: rc(id) || undefined })); });
 }
