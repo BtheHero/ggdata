@@ -150,9 +150,25 @@ function psEntry(prod) {
   if (r) e.r = r;
   return e;
 }
+// The pages neither list has: an edition's own page (Marvel's Spider-Man 2 Digital Deluxe Edition), an add-on's, a game no
+// longer on sale. Nothing looked them up, so they had no key art, screenshots or trailers (4,800 of them in December 2026),
+// and the app showed their cover blurred. Not those that are only a pointer to a game's page (a), that are gone (x), or that
+// other regions' stores sell: these have their own (md, jobs/ps-regional.js). The games come before the add-ons.
+function pagesWithout(dataDir, ids) {
+  const list = [];
+  for (let n = 0; n < SHARDS; n++) {
+    const games = readJson(path.join(dataDir, "ps_games_" + n + ".json"), { games: {} }).games || {};
+    Object.keys(games).forEach(id => {
+      const g = games[id];
+      if (ids[id] || !g || g.a || g.x || g.md || !/^[A-Z]{2}\d{4}-/.test(id)) return;   // (a product id: what the store is asked for)
+      list.push({ id, pid: id, rank: (g.kd ? 2e9 : 1e9) - ((g.ra && Number(g.ra[1])) || 0), sale: 0 });
+    });
+  }
+  return list;
+}
 function psMedia(dataDir, srcDir) {
-  // the game pages' PlayStation games: the full game list (whole games, looked up by their main product) and the
-  // games on sale that aren't one of those
+  // the game pages' PlayStation games: the full game list (whole games, looked up by their main product), the games on
+  // sale that aren't one of those, and every other page (pagesWithout)
   const cat = readJson(path.join(srcDir, "ps_catalog.json"), { games: [] }).games || [];
   const sales = readJson(path.join(srcDir, "ps_sales.json"), { games: [] }).games || [];
   if (!cat.length && !sales.length) { console.log("PlayStation: no game list (SOURCE_API not set?)"); return; }
@@ -161,6 +177,7 @@ function psMedia(dataDir, srcDir) {
   sales.forEach(g => { if (g.productId && !inCat[g.productId]) games.push({ id: String(g.productId), pid: String(g.productId), rank: Number(g.rank) || 1e9, sale: 1 }); });
   const ids = {};
   games.forEach(g => { ids[g.id] = 1; });
+  pagesWithout(dataDir, ids).forEach(g => { games.push(g); ids[g.id] = 1; });
   const dir = path.join(dataDir, "media"), out = loadShards(dir, "ps");
   Object.keys(out).forEach(id => { if (!ids[id]) delete out[id]; });   // games that left the store
   // new games: the home page's upcoming and recently released rows, and games whose saved release date is recent
