@@ -9,10 +9,11 @@
 //     publishers  every publisher with its number of games (editions and add-ons of a game count once), most popular
 //                 first: the store ratings of all its games together
 //     acclaimed   upcoming games from acclaimed studios (Xbox: developers) / publishers (PlayStation): {by, studios, games}
-//     psplus      PlayStation only: {added, coming}: games added to PS Plus in the last PSPLUS_NEW_DAYS (Game Catalog,
+//     psplus      PlayStation only: {added, coming, trials}: games added to PS Plus in the last PSPLUS_NEW_DAYS (Game Catalog,
 //                 monthly games and Classics, from PlayStation's "What's new" page: psPlus below; each with `added`, and
 //                 `cat` catalog, monthly or classics), and games announced (each with `on`, the day it joins, and `tier`)
 //                 for PS Plus (the PlayStation Blog, and the page's later dates) that aren't in it yet
+//                 trials: PS Plus Premium's newest game trials, as that page lists them (newest first; no dates)
 //   data/<xbox|ps>_best_<year>.json   {year, updatedAt, games}: the year's 50 best games by Metascore (released on this
 //                 store that year, one per game, as its standard edition, not the re-releases of older games: isRerelease;
 //                 the other store's Metascore when this one has none). Updated through the year and in January (late
@@ -360,7 +361,7 @@ const dayOf = (md, today) => {
   const y = new Date(today).getUTCFullYear(), t = Date.UTC(y, mo, Number(m[2]));
   return t - today > 180 * DAY ? Date.UTC(y - 1, mo, Number(m[2])) : t;
 };
-// the page's sections: [{slug, name, date, cat}] (cat: catalog, monthly, classics)
+// the page's sections: [{slug, name, date, cat}] (cat: catalog, monthly, trials, classics)
 function whatsNew(html) {
   const at = re => { const m = re.exec(html); return m ? m.index : -1; };
   const cut = [["catalog", at(/New to the Game Catalog/)], ["monthly", at(/Your latest monthly games/)], ["trials", at(/New games for you to trial/)],
@@ -368,18 +369,18 @@ function whatsNew(html) {
   const out = [];
   cut.slice(0, -1).forEach(([cat, from], i) => {
     const seg = html.slice(from, cut[i + 1][1]);
-    if (cat === "catalog" || cat === "monthly") {
+    if (cat !== "classics") {
       // each game's link, and the "Available <date>" that follows it, before the next game's link
       const re = /href="\/[a-z]{2}-[a-z]{2}\/games\/([a-z0-9-]+)\/?"/g, links = [];
       let m;
       while ((m = re.exec(seg))) links.push([m[1], m.index]);
       links.forEach(([slug, pos], j) => {
-        if (out.some(x => x.slug === slug)) return;
+        if (out.some(x => x.slug === slug && (x.cat === "trials") === (cat === "trials"))) return;
         const next = links.slice(j + 1).find(l => l[0] !== slug), part = seg.slice(pos, next ? next[1] : seg.length);
         const d = /Available\s+(?:on\s+)?([A-Z][a-z]+\s+\d{1,2})/.exec(part.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " "));
         out.push({ slug, date: d ? d[1] : null, cat });
       });
-    } else if (cat === "classics") {
+    } else {
       // names only: the carousel's "Go to slide 1 - Soul Reaver 2" (not its link to the guide)
       const re = /Go to slide \d+ - ([^"<]+)/g;
       let m;
@@ -408,6 +409,12 @@ const plusEdition = k => {
   const inPlus = (byGame[k] || []).filter(id => (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t)));
   return inPlus.length ? inPlus.slice().sort(stdCmp)[0] : standard[k] || main[k] || null;
 };
+// …and the one Premium has a trial of
+const trialEdition = id => {
+  const k = gid(id), on = (byGame[k] || []).filter(x => (games[x].ti || []).includes("pstrial"));
+  // (one sold on its own: not "Standard Ed. (WWZ Loyalty)", an edition for owners of another game that has no price)
+  return on.length ? on.slice().sort((a, b) => !(games[a].m > 0) - !(games[b].m > 0) || stdCmp(a, b))[0] : standard[k] || main[k] || id;
+};
 const asPlus = id => (id && games[id] && plusEdition(gid(id))) || id;
 // a PS Plus row's card: the game's cover only. Its square art can be the edition on sale's (Like a Dragon: Pirate Yakuza
 // in Hawaii's page shows its Deluxe Edition's deal, and that edition's art), not the edition PS Plus has.
@@ -428,6 +435,7 @@ async function psPlus() {
   const now = new Set(ids.filter(id => isGame(games[id]) && (games[id].ti || []).some(t => PSPLUS_TIERS.includes(t))));
   const kept = read("ps_plus_added.json", null), keep = kept || { games: {}, concepts: {} };
   const saved = keep.games || {}, concepts = keep.concepts || {}, soon = [];
+  let trials = [];
   try {
     const r = await fetch(`${PS_WEB}/en-us/ps-plus/whats-new/`, { headers: UA });
     const html = r.ok ? await r.text() : "", found = whatsNew(html);
@@ -438,6 +446,14 @@ async function psPlus() {
       if (f.slug) { const cn = await conceptOf(f.slug, concepts); id = (cn && main["c" + cn]) || byTitle[editionKey(f.slug.replace(/-/g, " "))] || null; }
       else id = byTitle[editionKey(f.name)] || null;
       if (!id) { console.log("PS Plus what's new: no game found for " + (f.slug || f.name)); continue; }
+      // Premium's new game trials: the page's own list in its order (the newest first), which has no dates. Not games PS Plus
+      // includes: a game that has since joined the catalog isn't a trial any more
+      if (f.cat === "trials") {
+        id = trialEdition(id);
+        const e = plusEntry(id);
+        if (!now.has(id) && !trials.some(x => x.id === id)) trials.push(Object.assign(e, { tiers: (e.tiers || []).filter(t => t !== "pstrial").concat("pstrial") }));
+        continue;
+      }
       const k = gid(id), day = f.date ? dayOf(f.date, NOW) : null, old = saved[k];
       if (day && day > NOW) { id = asPlus(id); const d = new Date(day).toISOString().slice(0, 10); soon.push(Object.assign(plusEntry(id), { tier: f.cat === "monthly" ? "Essential" : "Extra & Premium", announced: d, on: d })); continue; }   // not in the catalog yet
       saved[k] = { id, cat: f.cat, d: day || (old && old.d) || undated };
@@ -473,7 +489,8 @@ async function psPlus() {
   if (!coming.length) { const old = read(plat + "_lists.json", {}); coming = ((old.psplus || {}).coming || []).filter(g => !now.has(g.id) && !saved[games[g.id] ? gid(g.id) : g.id]); }   // keep the last ones found
   // (and the games the what's new page dates later this month)
   soon.forEach(g => { if (!coming.some(x => x.id === g.id || games[x.id] && gid(x.id) === gid(g.id))) coming.push(g); });
-  return { added, coming };
+  if (!trials.length) trials = (read(plat + "_lists.json", {}).psplus || {}).trials || [];   // keep the last ones found
+  return { added, coming, trials };
 }
 
 (async () => {
@@ -491,5 +508,5 @@ async function psPlus() {
   }
   console.log("Lists (" + plat + "): recent " + recent.length + ", upcoming " + upcoming.length + ", free " + free.length + ", Metacritic " + meta.length +
     ", publishers " + publishers.length + ", best of " + years.join("/") + ", acclaimed " + out.acclaimed.by + "s' upcoming games " + out.acclaimed.games.length + " (top: " + out.acclaimed.studios.slice(0, 8).map(s => s.name).join(", ") + ")" +
-    (PS ? ", PS Plus added " + out.psplus.added.length + ", coming " + out.psplus.coming.length : "") + ", publisher rows " + pubsale.map(p => p.name + " " + p.n).join(", "));
+    (PS ? ", PS Plus added " + out.psplus.added.length + ", coming " + out.psplus.coming.length + ", trials " + out.psplus.trials.length : "") + ", publisher rows " + pubsale.map(p => p.name + " " + p.n).join(", "));
 })();
