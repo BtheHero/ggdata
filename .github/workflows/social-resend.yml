@@ -10,7 +10,7 @@ on:
         description: 'Deals: xbox:<product id> or ps:<product id>, separated by spaces'
         required: true
       networks:
-        description: 'Networks (bluesky, facebook, instagram, pinterest, x), comma-separated; empty for all'
+        description: 'Networks (bluesky, facebook, instagram, pinterest, x, x-br), comma-separated; empty for all'
         default: 'instagram,pinterest'
 concurrency:
   group: social-queue
@@ -61,6 +61,8 @@ jobs:
           PINTEREST_API: ${{ vars.PINTEREST_API }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_X_CHANNEL_ID: ${{ secrets.BUFFER_X_CHANNEL_ID }}
+          BUFFER_BR_API_KEY: ${{ secrets.BUFFER_BR_API_KEY }}
+          BUFFER_X_BR_CHANNEL_ID: ${{ secrets.BUFFER_X_BR_CHANNEL_ID }}
           BUFFER_PINTEREST_CHANNEL_ID: ${{ secrets.BUFFER_PINTEREST_CHANNEL_ID }}
           X_API_KEY: ${{ secrets.X_API_KEY }}
           X_API_SECRET: ${{ secrets.X_API_SECRET }}
