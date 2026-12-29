@@ -175,6 +175,33 @@ At this job's volume that is roughly $50-75 a month. `X_DAILY_CAP` (default 15 p
 3. Keys and tokens: the **API Key and Secret**, then generate the **Access Token and Secret** (after setting Read and write, or they'll be read-only).
 4. Secrets: `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`.
 
+## X in Portuguese (Brazil)
+
+A second X account posts the same deals in Brazilian Portuguese, with the prices of Brazil's own stores in reais
+("the account in Portuguese" in `jobs/social.js`; `x-br` in the logs and dry runs).
+
+- **When**: with the other networks' posts, but at most 2 a day and 6 hours apart. The posting hours (13:00 to 3:00 UTC) are 10 AM to
+  midnight in Brasília.
+- **Which**: only a deal at least 30% off in Brazil too, from `data/<xbox|ps>_prices_BR.json` as it is when the post goes out. A US price
+  is never converted. When only one of the two stores has it on sale in Brazil, the post names that one. No post when the game isn't sold
+  or on sale there, or the price file is over 2 days old: the log says why.
+- **Left out**: the franchise sale and the subscriptions (Game Pass, PS Plus), whose data is the US stores'.
+- **Links**: the site's Portuguese page (`/pt/game/…`), with `utm_source=x-br` (its visits apart from the main account's) and `region=BR`:
+  the site opens with Brazil's prices (gtracker `site.js` Site, `lib/linktags.js`).
+
+> Halo: Reach está por R$ 49,97 no Xbox (75% de desconto).
+>
+> Oferta até 5 de janeiro.
+
+It's on its own Buffer account, so it has its own key:
+
+1. buffer.com, signed in to the Brazilian account: connect the X account as a channel.
+2. Settings → API: create an API key.
+3. Secrets: `BUFFER_BR_API_KEY` (that key) and `BUFFER_X_BR_CHANNEL_ID` (the channel's id in Buffer). It posts once both are set;
+   delete either to stop it.
+
+To post one by hand: Actions → **Social resend**, networks `x-br` (whatever the day's count).
+
 ## Settings
 
 Repository variables, if the defaults don't suit (add them to the steps' `env` in the workflows the same way as `SOCIAL_DRY_RUN`):
@@ -189,6 +216,8 @@ Repository variables, if the defaults don't suit (add them to the steps' `env` i
 | `SOCIAL_HOURS` | 13-3 | Hours (UTC) posts go out, from-to |
 | `SOCIAL_MIN_GAP` | 100 | Minutes at least between two posts |
 | `X_DAILY_CAP` | 15 | Posts a day on X (through Buffer or X's paid API) |
+| `X_BR_DAILY_CAP` | 2 | Posts a day on the Brazilian X account |
+| `X_BR_MIN_GAP` | 360 | Minutes at least between two posts on the Brazilian X account |
 | `FB_GRAPH_VERSION` | v23.0 | Facebook Graph API version |
 
 What was posted: `data/social/<xbox|ps|franchise>-posted.json` in the bucket (a queued post counts; `sport:<id>` entries count the week's sports posts). Delete an entry to allow a game to be posted again. Waiting posts: `data/social/<xbox|ps|franchise>-queue.json`; sent ones: `data/social/sent.json`.

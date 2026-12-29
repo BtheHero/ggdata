@@ -24,6 +24,8 @@
 //   Threads    THREADS_TOKEN (a long-lived token: lasts 60 days, renewed by this job; see SOCIAL.md)
 //   X          BUFFER_API_KEY, BUFFER_X_CHANNEL_ID (through Buffer), or else X's own API: X_API_KEY, X_API_SECRET,
 //              X_ACCESS_TOKEN, X_ACCESS_SECRET (paid per post). Either way at most X_DAILY_CAP posts a day
+//   X, Brazil  BUFFER_BR_API_KEY, BUFFER_X_BR_CHANNEL_ID: the account in Portuguese, with Brazil's prices ("the account in
+//              Portuguese" below). It's on a Buffer account of its own, so its key is another one than BUFFER_API_KEY
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { worth, editionRank, WEIGHTS, MIN_SCORE } = require("./deal-worth.js");
 const { words, EDITION_WORDS, newsTitle, BRANDS, seriesOf, editionKey } = require("./series.js");
@@ -31,7 +33,7 @@ const DATA = path.resolve(process.env.DATA_DIR || "data");
 const env = Object.assign({}, process.env), DRY = env.SOCIAL_DRY_RUN === "1";
 // secrets pasted from a terminal can carry line breaks (a wrapped line), spaces or a note after them: keep just the value
 ["FB_PAGE_ID", "FB_PAGE_TOKEN", "IG_USER_ID", "BSKY_HANDLE", "PINTEREST_BOARD_ID", "PINTEREST_APP_ID", "PINTEREST_REFRESH_TOKEN",
- "PINTEREST_ACCESS_TOKEN", "BUFFER_API_KEY", "BUFFER_X_CHANNEL_ID", "BUFFER_PINTEREST_CHANNEL_ID", "X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET", "THREADS_USER_ID", "THREADS_TOKEN"].forEach(k => {
+ "PINTEREST_ACCESS_TOKEN", "BUFFER_API_KEY", "BUFFER_X_CHANNEL_ID", "BUFFER_BR_API_KEY", "BUFFER_X_BR_CHANNEL_ID", "BUFFER_PINTEREST_CHANNEL_ID", "X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET", "THREADS_USER_ID", "THREADS_TOKEN"].forEach(k => {
   if (env[k]) env[k] = env[k].replace(/\([^)]*\)/g, "").replace(/[\s"']+/g, "");
 });
 // a Meta Page token starts with "EAA": drop anything pasted before it (like the "FB_PAGE_TOKEN" label)
@@ -194,7 +196,7 @@ function otherDeal(plat, title) {
   const g = ADDON_TITLE.test(title) ? null : otherSales[o][editionKey(title)];
   if (!g) return null;
   const ed = plainTitle(g.title) === plainTitle(title) ? null : EDITION_NAME.exec(noConsoles(g.title));
-  return { plat: o, id: g.productId, price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
+  return { plat: o, id: g.productId, rkey: g.key || "", price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD", pct: pctOff(g), ends: g.saleEnds || "",
     edition: ed ? ed[1].replace(/\b\w/g, c => c.toUpperCase()) : "", title: g.title, url: pageUrl(o, g.productId, g.title), sub: subName(o, g.tiers) };
 }
 const day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -296,7 +298,62 @@ function pinTitle(d) {
 function preview(p) {
   const d = dealOf(p);
   if (!d) return p.head + "\n" + p.line + "\n" + p.url;
-  return p.title + "\n" + Object.keys(TEXTS).map(n => "--- " + n + (n === "pinterest" ? "\n" + pinTitle(d) : "") + "\n" + TEXTS[n](d, p)).join("\n");
+  const br = brazilPost(p);
+  return p.title + "\n" + Object.keys(TEXTS).map(n => "--- " + n + (n === "pinterest" ? "\n" + pinTitle(d) : "") + "\n" + TEXTS[n](d, p)).join("\n") +
+    "\n--- x-br\n" + (br.no ? "(no post: " + br.no + ")" : brazilText(br));
+}
+
+// ---------- the account in Portuguese (X, Brazil) ----------
+// The same deals as the other networks, at most X_BR_DAILY a day and X_BR_GAP minutes apart, but only those on sale in
+// Brazil's own stores, at their prices there: data/<xbox|ps>_prices_BR.json ({updatedAt, prices: {key: [price, regular
+// price, ...]}, ends: {key: ms}}, the key a deal's own (g.key) on PlayStation, its product id on Xbox), read when the post
+// goes out. A US price is never converted. The posting hours (13:00 to 3:00 UTC) are 10 AM to midnight in Brasília.
+// Not in the text: the subscriptions (the deals say the US catalogs') and the franchise sale (its games' prices are the US ones).
+const BR = { code: "BR", currency: "BRL", tz: "America/Sao_Paulo" }, BR_MIN_PCT = 30, BR_MAX_AGE = 48 * 3600e3;
+const X_BR_DAILY = Number(env.X_BR_DAILY_CAP || 2), X_BR_GAP = Number(env.X_BR_MIN_GAP || 360);
+const brFiles = {};
+// a store's price of a game in Brazil, or why it can't be posted: { price, msrp, pct, ends } or { no }
+function brazilPrice(plat, ids) {
+  if (!(plat in brFiles)) brFiles[plat] = load(plat + "_prices_" + BR.code + ".json");
+  const f = brFiles[plat];
+  if (!f || !f.prices || f.currency !== BR.currency) return { no: "no price file for Brazil" };
+  if (!(Date.now() - Date.parse(f.updatedAt) < BR_MAX_AGE)) return { no: "Brazil's prices are old (" + f.updatedAt + ")" };
+  const k = ids.find(x => x && f.prices[x]);
+  if (!k) return { no: "not sold in Brazil" };
+  const price = Number(f.prices[k][0]), msrp = Number(f.prices[k][1]), end = Number((f.ends || {})[k]) || 0,
+    ends = end < Date.now() + 365 * 864e5 ? end : 0;   // (the Xbox store's "no end" is a far year)
+  if (!(price > 0) || !(msrp > price) || (ends && ends <= Date.now() + 3 * 3600e3)) return { no: "not on sale in Brazil" };
+  const pct = pctOff({ price, msrp });
+  return pct < BR_MIN_PCT ? { no: "only " + pct + "% off in Brazil" } : { price, msrp, pct, ends: ends ? new Date(ends).toISOString() : "" };
+}
+// the post for Brazil: the same one, with Brazil's prices, naming the stores that have it on sale there; { no } without any
+function brazilPost(p) {
+  if (!p.deal) return { no: "only deals are posted in Portuguese" };
+  const plat = p.plat === "ps" || p.store === "ps" ? "ps" : "xbox", o = p.other, name = p.name || String(p.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, "");
+  const own = brazilPrice(plat, [p.rkey, p.key]), other = o ? brazilPrice(o.plat, [o.rkey, o.id]) : null;
+  const both = !own.no && other && !other.no;
+  if (own.no && (!other || other.no)) return { no: own.no };
+  const deal = x => ({ price: x.price, msrp: x.msrp, currency: BR.currency, pct: x.pct, ends: x.ends, sub: "" });
+  const q = own.no ? Object.assign({}, p, { plat: o.plat, store: o.plat, name: o.title || name, url: o.url, deal: deal(other), other: null })
+    : Object.assign({}, p, { plat, name, deal: deal(own), other: both ? Object.assign({}, o, deal(other)) : null });
+  // the deal's picture has the logos of the stores named in the English post: other stores, the plain art
+  if (!!q.other !== !!(o && !(o.ends && !(Date.parse(o.ends) > Date.now()))) || own.no) delete q.pics;
+  return q;
+}
+// "Halo: Reach está por R$ 49,97 no Xbox (75% de desconto)." and the rest, as the English post on X (dealBody, TEXTS.x)
+function brazilText(q) {
+  const d = dealOf(q), [a] = d.stores, on = d.stores.map(x => "no " + PLAT[x.plat].name).join(" e ");
+  const price = x => "R$ " + new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x.price);
+  const link = u => withUtm(u.replace(SITE + "/", SITE + "/pt/"), "x-br") + "&region=" + BR.code;   // (the site's page in Portuguese; region: the prices it shows)
+  const until = x => x.ends ? new Date(x.ends).toLocaleDateString("pt-BR", { day: "numeric", month: "long", timeZone: BR.tz }) : "";
+  const ends = d.stores.every(x => until(x) && until(x) === until(a)) ? "Oferta até " + until(a).replace(/^1 /, "1º ") + "." : "";
+  let body;
+  if (d.same) body = [d.subject + " está por " + price(a) + " " + on + " (" + (d.samePct ? "" : "até ") + d.pct + "% de desconto)."]
+    .concat(d.two ? [d.stores.map(x => (x.plat === "ps" ? "PS" : PLAT[x.plat].name) + ": " + link(x.url)).join("\n")] : []);
+  else body = [d.subject + " está em promoção " + on + "."].concat(d.stores.map(x => PLAT[x.plat].name + ": " + price(x) +
+    " (" + (x.edition ? x.edition.replace(/^Standard$/, "Padrão") + ", " : "") + x.pct + "% de desconto)\n" + link(x.url)));
+  return paras({ body, facts: ends, also: "", link: d.two ? "" : link(q.url),
+    tags: hash(d.two ? storeTags(d) : [PLAT[a.plat].name, a.plat === "ps" ? "PlayStationBR" : "XboxBR"]) }, 280, xlen);
 }
 
 // ---------- short links ----------
@@ -344,7 +401,7 @@ const subjectOf = (p, name) => { const n = noConsoles(name); return n.replace(/\
 function dealPost(plat, g) {
   const p = { price: Number(g.price), msrp: Number(g.msrp), currency: g.currency || "USD" }, pct = pctOff(p);
   const sub = subLine(plat, g.tiers), other = otherDeal(plat, g.title);
-  return { plat, key: g.productId, name: g.title, title: noConsoles(g.title) + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, noConsoles(g.title), p.price, p.currency, pct, g.saleEnds), line: sub,
+  return { plat, key: g.productId, rkey: g.key || "", name: g.title, title: noConsoles(g.title) + " – " + pct + "% off (" + PLAT[plat].name + ")", head: dealText(plat, noConsoles(g.title), p.price, p.currency, pct, g.saleEnds), line: sub,
     url: pageUrl(plat, g.productId, g.title), image: fullImg(g.sq || g.image), poster: fullImg(g.image), hero: heroOf(plat, g.productId), tags: PLAT[plat].tags, gameTag: gameTag(g.title), ends: g.saleEnds || "",
     deal: { price: p.price, msrp: p.msrp, currency: p.currency, pct, ends: g.saleEnds || "", sub },   // for its pictures (jobs/social-card.js deals)
     other };
@@ -872,19 +929,37 @@ const NETWORKS = {
   }
 };
 
+// the account in Portuguese (above), on its own Buffer account. A skipped post isn't a failure, and doesn't count as posted (postNow)
+NETWORKS["x-br"] = {
+  ready: () => env.BUFFER_BR_API_KEY && env.BUFFER_X_BR_CHANNEL_ID,
+  async post(p) {
+    const file = "social/x-br-log.json", now = Date.now(), at = (read(file, {}).at || []).filter(t => now - Date.parse(t) < 7 * 864e5);
+    const dayOf = t => new Date(t).toLocaleDateString("en-CA", { timeZone: BR.tz });
+    if (!String(p.id || "").startsWith("resend:")) {   // a post sent by hand goes out whatever the day's count
+      if (at.filter(t => dayOf(t) === dayOf(now)).length >= X_BR_DAILY) return "skipped (" + X_BR_DAILY + " posts today, X_BR_DAILY_CAP)";
+      if (at.some(t => now - Date.parse(t) < X_BR_GAP * 60000)) return "skipped (the last one is under " + X_BR_GAP + " minutes old, X_BR_MIN_GAP)";
+    }
+    const q = brazilPost(p);
+    if (q.no) return "skipped (" + q.no + ")";
+    const id = await viaBuffer(env.BUFFER_X_BR_CHANNEL_ID, brazilText(q), q.image || q.hero || q.pics ? pic(q, 1600, "wide") : "", noConsoles(q.name), null, env.BUFFER_BR_API_KEY);
+    write(file, { at: at.concat(new Date(now).toISOString()) });
+    return id;
+  }
+};
+
 // Buffer's API (api.buffer.com, GraphQL), for X and Pinterest: Buffer posts right away, with the picture. On X, X's own
 // per-post fees don't apply; on Pinterest, no Pinterest app (or its Standard access review) is needed.
-async function buffer(query, variables) {
-  const r = await ok(await fetch("https://api.buffer.com", { method: "POST", headers: { authorization: "Bearer " + env.BUFFER_API_KEY, "content-type": "application/json" },
+async function buffer(query, variables, key = env.BUFFER_API_KEY) {
+  const r = await ok(await fetch("https://api.buffer.com", { method: "POST", headers: { authorization: "Bearer " + key, "content-type": "application/json" },
     body: JSON.stringify({ query, variables }) }), "Buffer");
   if (r.errors) throw new Error("Buffer: " + r.errors.map(e => e.message).join("; "));
   return r.data;
 }
-async function viaBuffer(channelId, text, image, alt, metadata) {
+async function viaBuffer(channelId, text, image, alt, metadata, key) {
   const input = { channelId, text, mode: "shareNow", schedulingType: "automatic", needsApproval: false, source: "gamedealtrack",
     assets: image ? [{ image: { url: image, metadata: { altText: String(alt || "").slice(0, 400) } } }] : [] };
   if (metadata) input.metadata = metadata;
-  const d = await buffer("mutation($input: CreatePostInput!) { createPost(input: $input) { __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }", { input });
+  const d = await buffer("mutation($input: CreatePostInput!) { createPost(input: $input) { __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }", { input }, key);
   const c = d && d.createPost;
   if (!c || c.__typename !== "PostActionSuccess") throw new Error("Buffer " + (c ? c.__typename + ": " + c.message : "no answer"));
   return "Buffer post " + c.post.id;
@@ -980,7 +1055,11 @@ async function postNow(p, nets) {
     // a deal without portrait art (jobs/social-card.js: PlayStation's store art is square, and no Xbox or Steam cover of
     // the same name was found) skips the networks that show a portrait picture: a square there comes out zoomed in
     if (p.deal && p.portrait === false && (n === "instagram" || n === "pinterest")) { console.log("  " + n + ": skipped, no portrait art for " + p.title); continue; }
-    try { console.log("  " + n + ": " + p.title + " → " + await NETWORKS[n].post(p)); any = true; }
+    try {
+      const r = await NETWORKS[n].post(p);
+      console.log("  " + n + ": " + p.title + " → " + r);
+      if (n !== "x-br" || !/^skipped/.test(r)) any = true;
+    }
     catch (e) { console.log("  " + n + " failed: " + p.title + ": " + e.message); }
   }
   return any;
