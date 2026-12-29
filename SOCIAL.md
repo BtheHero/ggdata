@@ -186,8 +186,8 @@ A second X account posts the same deals in Brazilian Portuguese, with the prices
   is never converted. When only one of the two stores has it on sale in Brazil, the post names that one. No post when the game isn't sold
   or on sale there, or the price file is over 2 days old: the log says why.
 - **Left out**: the franchise sale and the subscriptions (Game Pass, PS Plus), whose data is the US stores'.
-- **Links**: the site's Portuguese page (`/pt/game/…`), with `utm_source=x-br` (its visits apart from the main account's) and `region=BR`,
-  for the site to show Brazil's prices. The site has to read `region` for that: until it does, a visitor who hasn't picked Brazil sees US dollars.
+- **Links**: the site's Portuguese page (`/pt/game/…`), with `utm_source=x-br` (its visits apart from the main account's) and `region=BR`:
+  the site opens with Brazil's prices (gtracker `site.js` Site, `lib/linktags.js`).
 
 > Halo: Reach está por R$ 49,97 no Xbox (75% de desconto).
 >
