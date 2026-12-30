@@ -43,6 +43,7 @@ The wording of every network is in `TEXTS` in `jobs/social.js`. A dry run (`SOCI
 **On both stores** (any edition of the game on sale on the other store for at least another day):
 
 - same price and edition: "Mortal Kombat 11 is $5.99 on Xbox and PlayStation (90% off).", then "Xbox: <link>" and "PS: <link>";
+- same discount, other prices or editions: "Mortal Kombat 11 is 90% off on PlayStation and Xbox.", then each store's price with its link under it: "PlayStation: $5.99";
 - otherwise: "Cyberpunk 2077 is on sale on PlayStation and Xbox.", then each store's price with its link under it, the cheaper store first: "PlayStation: $17.49 (75% off)". Different editions are named with their price: "Xbox: $7.49 (Standard, 85% off)".
 
 The game's name is the store's, without the consoles at its end ("XBOX One & XBOX Series X|S", "(PlayStation®5)") or "Standard Edition". The end date is given only when both sales end the same day. The full price is never given, on one store either. Threads and Bluesky get a normal post, with the 16:9 picture and both links in the text, not a link card (Bluesky falls back to a link card when the picture can't be sent or the links don't fit). The hashtags are both stores' (Instagram: the game, both stores and #XboxDeals #PSDeals; Bluesky: the game, #GameDeals, both stores and #Gaming). A pin links to the cheaper store. Once the other store's sale has ended, the post is the one-store one.
@@ -180,12 +181,16 @@ At this job's volume that is roughly $50-75 a month. `X_DAILY_CAP` (default 15 p
 A second X account posts the same deals in Brazilian Portuguese, with the prices of Brazil's own stores in reais
 ("the account in Portuguese" in `jobs/social.js`; `x-br` in the logs and dry runs).
 
-- **When**: with the other networks' posts, but at most 2 a day and 6 hours apart. The posting hours (13:00 to 3:00 UTC) are 10 AM to
-  midnight in Brasília.
+- **When**: 2 a day, at noon and 7 PM in Brasília (`X_BR_HOURS`; the queue runs at :40, so 12:40 and 19:40). One that couldn't go
+  out is tried again for 3 hours, then skipped.
+- **Order**: its own, so who follows both accounts doesn't see a game twice on one day. It picks from the deals the other networks posted
+  at least 2 days before (`X_BR_AFTER_DAYS`) and at most 7, still on sale: Xbox and PlayStation in turn, the biggest discount in Brazil
+  first. A sale shorter than that isn't posted in Portuguese.
 - **Which**: only a deal at least 30% off in Brazil too, from `data/<xbox|ps>_prices_BR.json` as it is when the post goes out. A US price
   is never converted. When only one of the two stores has it on sale in Brazil, the post names that one. No post when the game isn't sold
   or on sale there, or the price file is over 2 days old: the log says why.
 - **Left out**: the franchise sale and the subscriptions (Game Pass, PS Plus), whose data is the US stores'.
+- **On both stores**: worded as in English; prices up to 10 centavos apart count as the same, and the post says the higher one.
 - **Links**: the site's Portuguese page (`/pt/game/…`), with `utm_source=x-br` (its visits apart from the main account's) and `region=BR`:
   the site opens with Brazil's prices (gtracker `site.js` Site, `lib/linktags.js`).
 
@@ -200,7 +205,7 @@ It's on its own Buffer account, so it has its own key:
 3. Secrets: `BUFFER_BR_API_KEY` (that key) and `BUFFER_X_BR_CHANNEL_ID` (the channel's id in Buffer). It posts once both are set;
    delete either to stop it.
 
-To post one by hand: Actions → **Social resend**, networks `x-br` (whatever the day's count).
+To post one by hand: Actions → **Social resend**, networks `x-br` (whatever the time).
 
 ## Settings
 
@@ -216,8 +221,8 @@ Repository variables, if the defaults don't suit (add them to the steps' `env` i
 | `SOCIAL_HOURS` | 13-3 | Hours (UTC) posts go out, from-to |
 | `SOCIAL_MIN_GAP` | 100 | Minutes at least between two posts |
 | `X_DAILY_CAP` | 15 | Posts a day on X (through Buffer or X's paid API) |
-| `X_BR_DAILY_CAP` | 2 | Posts a day on the Brazilian X account |
-| `X_BR_MIN_GAP` | 360 | Minutes at least between two posts on the Brazilian X account |
+| `X_BR_HOURS` | 12,19 | The Brazilian X account's times: hours in Brasília, one post each |
+| `X_BR_AFTER_DAYS` | 2 | Days after the other networks that it posts a deal |
 | `FB_GRAPH_VERSION` | v23.0 | Facebook Graph API version |
 
 What was posted: `data/social/<xbox|ps|franchise>-posted.json` in the bucket (a queued post counts; `sport:<id>` entries count the week's sports posts). Delete an entry to allow a game to be posted again. Waiting posts: `data/social/<xbox|ps|franchise>-queue.json`; sent ones: `data/social/sent.json`.
