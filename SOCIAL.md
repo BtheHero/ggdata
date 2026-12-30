@@ -43,6 +43,7 @@ The wording of every network is in `TEXTS` in `jobs/social.js`. A dry run (`SOCI
 **On both stores** (any edition of the game on sale on the other store for at least another day):
 
 - same price and edition: "Mortal Kombat 11 is $5.99 on Xbox and PlayStation (90% off).", then "Xbox: <link>" and "PS: <link>";
+- same discount, other prices or editions: "Mortal Kombat 11 is 90% off on PlayStation and Xbox.", then each store's price with its link under it: "PlayStation: $5.99";
 - otherwise: "Cyberpunk 2077 is on sale on PlayStation and Xbox.", then each store's price with its link under it, the cheaper store first: "PlayStation: $17.49 (75% off)". Different editions are named with their price: "Xbox: $7.49 (Standard, 85% off)".
 
 The game's name is the store's, without the consoles at its end ("XBOX One & XBOX Series X|S", "(PlayStation®5)") or "Standard Edition". The end date is given only when both sales end the same day. The full price is never given, on one store either. Threads and Bluesky get a normal post, with the 16:9 picture and both links in the text, not a link card (Bluesky falls back to a link card when the picture can't be sent or the links don't fit). The hashtags are both stores' (Instagram: the game, both stores and #XboxDeals #PSDeals; Bluesky: the game, #GameDeals, both stores and #Gaming). A pin links to the cheaper store. Once the other store's sale has ended, the post is the one-store one.
@@ -189,6 +190,7 @@ A second X account posts the same deals in Brazilian Portuguese, with the prices
   is never converted. When only one of the two stores has it on sale in Brazil, the post names that one. No post when the game isn't sold
   or on sale there, or the price file is over 2 days old: the log says why.
 - **Left out**: the franchise sale and the subscriptions (Game Pass, PS Plus), whose data is the US stores'.
+- **On both stores**: worded as in English; prices up to 10 centavos apart count as the same, and the post says the higher one.
 - **Links**: the site's Portuguese page (`/pt/game/…`), with `utm_source=x-br` (its visits apart from the main account's) and `region=BR`:
   the site opens with Brazil's prices (gtracker `site.js` Site, `lib/linktags.js`).
 

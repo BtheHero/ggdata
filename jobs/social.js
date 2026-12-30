@@ -236,17 +236,20 @@ function dealOf(p) {
 const storeNames = d => d.stores.map(x => PLAT[x.plat].name).join(" and ");
 const offOf = d => (d.samePct ? "" : "up to ") + d.pct + "% off";
 const priceOf = x => money(x.price, x.currency);
+// what follows a store's price, in brackets: its edition, and its discount unless both stores' is the same and said once
+const notes = (...x) => x.some(Boolean) ? " (" + x.filter(Boolean).join(", ") + ")" : "";
 // A deal post's first paragraphs (Pinterest has its own: TEXTS below). link(url): the links, when the text has them.
 //   one store:        "Mortal Kombat 11 is $5.99 on PlayStation (90% off)."
 //   both, same price: "Mortal Kombat 11 is $5.99 on PlayStation and Xbox (90% off)." / "" / "PS: <link>" / "Xbox: <link>"
 //   both, not same:   "Mortal Kombat 11 is on sale on PlayStation and Xbox." / "" / "PlayStation: $5.99 (90% off)" / "<link>"
 //                     / "" / "Xbox: $8.99 (85% off)" / "<link>", with the editions when they differ: "$8.99 (Deluxe, 85% off)"
+//   the same discount: said once: "Mortal Kombat 11 is 90% off on PlayStation and Xbox." / "" / "PlayStation: $5.99" / "<link>" / …
 function dealBody(d, link) {
   const [a] = d.stores;
   if (d.same) return [d.subject + " is " + priceOf(a) + " on " + storeNames(d) + " (" + offOf(d) + ")."]
     .concat(d.two && link ? [d.stores.map(x => (x.plat === "ps" ? "PS" : PLAT[x.plat].name) + ": " + link(x.url)).join("\n")] : []);
-  const rows = d.stores.map(x => PLAT[x.plat].name + ": " + priceOf(x) + " (" + (x.edition ? x.edition + ", " : "") + x.pct + "% off)" + (link ? "\n" + link(x.url) : ""));
-  return [d.subject + " is on sale on " + storeNames(d) + "."].concat(link ? rows : [rows.join("\n")]);
+  const rows = d.stores.map(x => PLAT[x.plat].name + ": " + priceOf(x) + notes(x.edition, !d.samePct && x.pct + "% off") + (link ? "\n" + link(x.url) : ""));
+  return [d.subject + " is " + (d.samePct ? offOf(d) : "on sale") + " on " + storeNames(d) + "."].concat(link ? rows : [rows.join("\n")]);
 }
 // "Ends Jan 5". Never the full price (the price and the discount say enough) or the Metascore (it only helps pick the deals: jobs/deal-worth.js)
 const factsOf = d => d.ends ? "Ends " + d.ends : "";
@@ -284,8 +287,8 @@ const TEXTS = {
     return paras({ body: dealBody(d, d.two ? link : null), facts: factsOf(d), also: d.also, link: d.two ? "" : link(p.url),
       tags: hash(d.two ? storeTags(d) : PLAT[d.stores[0].plat].tags.slice(0, 2)) }, 280, xlen); },
   // found by search long after: a title and sentences with the words people search for
-  pinterest(d) { const [a] = d.stores, at = x => PLAT[x.plat].name + " (" + priceOf(x) + ", " + (x.edition ? x.edition + ", " : "") + x.pct + "% off)";
-    return (d.subject + (d.two ? " is on sale on " + (d.same ? storeNames(d) + " at " + priceOf(a) + " (" + offOf(d) + ")." : d.stores.map(at).join(" and ") + ".") +
+  pinterest(d) { const [a] = d.stores, at = x => PLAT[x.plat].name + notes(priceOf(x), x.edition, !d.samePct && x.pct + "% off");
+    return (d.subject + (d.two ? " is " + (d.same || !d.samePct ? "on sale" : offOf(d)) + " on " + (d.same ? storeNames(d) + " at " + priceOf(a) + " (" + offOf(d) + ")." : d.stores.map(at).join(" and ") + ".") +
         " See price history and current prices on GameDealTrack."
       : " is on sale for " + storeNames(d) + " at " + priceOf(a) + " (" + offOf(d) + "). See its price history and current price on GameDealTrack.") +
       (d.also ? " " + d.also + "." : "")).slice(0, 500); }
@@ -346,7 +349,11 @@ function brazilPost(p) {
 }
 // "Halo: Reach está por R$ 49,97 no Xbox (75% de desconto)." and the rest, as the English post on X (dealBody, TEXTS.x)
 function brazilText(q) {
-  const d = dealOf(q), [a] = d.stores, on = d.stores.map(x => "no " + PLAT[x.plat].name).join(" e ");
+  const d = dealOf(q);
+  // the stores' prices in reais are often a few centavos apart (R$ 89,97 and R$ 89,98): one price then, the higher
+  const top = Math.max(...d.stores.map(x => x.price));
+  if (d.two && d.samePct && d.stores.every(x => !x.edition && top - x.price < .105)) { d.same = true; d.stores.forEach(x => { x.price = top; }); }
+  const [a] = d.stores, on = d.stores.map(x => "no " + PLAT[x.plat].name).join(" e ");
   const price = x => "R$ " + new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x.price);
   const link = u => withUtm(u.replace(SITE + "/", SITE + "/pt/"), "x-br") + "&region=" + BR.code;   // (the site's page in Portuguese; region: the prices it shows)
   const until = x => x.ends ? new Date(x.ends).toLocaleDateString("pt-BR", { day: "numeric", month: "long", timeZone: BR.tz }) : "";
@@ -354,8 +361,8 @@ function brazilText(q) {
   let body;
   if (d.same) body = [d.subject + " está por " + price(a) + " " + on + " (" + (d.samePct ? "" : "até ") + d.pct + "% de desconto)."]
     .concat(d.two ? [d.stores.map(x => (x.plat === "ps" ? "PS" : PLAT[x.plat].name) + ": " + link(x.url)).join("\n")] : []);
-  else body = [d.subject + " está em promoção " + on + "."].concat(d.stores.map(x => PLAT[x.plat].name + ": " + price(x) +
-    " (" + (x.edition ? x.edition.replace(/^Standard$/, "Padrão") + ", " : "") + x.pct + "% de desconto)\n" + link(x.url)));
+  else body = [d.subject + (d.samePct ? " está com " + d.pct + "% de desconto " : " está em promoção ") + on + "."].concat(d.stores.map(x => PLAT[x.plat].name + ": " + price(x) +
+    notes(x.edition.replace(/^Standard$/, "Padrão"), !d.samePct && x.pct + "% de desconto") + "\n" + link(x.url)));
   return paras({ body, facts: ends, also: "", link: d.two ? "" : link(q.url),
     tags: hash(d.two ? storeTags(d) : [PLAT[a.plat].name, a.plat === "ps" ? "PlayStationBR" : "XboxBR"]) }, 280, xlen);
 }
