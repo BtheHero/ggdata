@@ -180,11 +180,13 @@ const noConsoles = t => {
   return (c === n ? n : c.replace(/[\s\-–—:|,&]+$/, "")) || n;
 };
 const plainTitle = t => noConsoles(t).toLowerCase();
+const salesFiles = {};
+const salesOf = plat => salesFiles[plat] || (salesFiles[plat] = (load(plat + "_sales.json") || {}).games || []);   // a store's games on sale
 function otherDeal(plat, title) {
   const o = OTHER[plat];
   if (!otherSales[o]) {   // the other store's games on sale: the normal edition of each when it's on sale, else the cheapest
     otherSales[o] = {};
-    (read(o + "_sales.json", {}).games || []).forEach(g => {
+    salesOf(o).forEach(g => {
       // an upgrade or add-on is listed as a game too ("FINAL FANTASY VII REBIRTH Digital Deluxe Edition Upgrade", $3) and
       // shares the game's key, so it would pass for its cheapest edition
       if (g.pc || !(g.price > 0) || !(g.msrp > g.price) || (g.saleEnds && Date.parse(g.saleEnds) < Date.now() + 864e5) || ADDON_TITLE.test(g.title)) return;
@@ -304,13 +306,15 @@ function preview(p) {
 }
 
 // ---------- the account in Portuguese (X, Brazil) ----------
-// The same deals as the other networks, at most X_BR_DAILY a day and X_BR_GAP minutes apart, but only those on sale in
+// The same deals as the other networks, but not on the same days, for who follows both accounts: one deal at each of
+// X_BR_HOURS (the hours in Brasília), of those the other networks posted X_BR_AFTER days ago or more (brazilNext), on sale in
 // Brazil's own stores, at their prices there: data/<xbox|ps>_prices_BR.json ({updatedAt, prices: {key: [price, regular
 // price, ...]}, ends: {key: ms}}, the key a deal's own (g.key) on PlayStation, its product id on Xbox), read when the post
-// goes out. A US price is never converted. The posting hours (13:00 to 3:00 UTC) are 10 AM to midnight in Brasília.
+// goes out. A US price is never converted.
 // Not in the text: the subscriptions (the deals say the US catalogs') and the franchise sale (its games' prices are the US ones).
 const BR = { code: "BR", currency: "BRL", tz: "America/Sao_Paulo" }, BR_MIN_PCT = 30, BR_MAX_AGE = 48 * 3600e3;
-const X_BR_DAILY = Number(env.X_BR_DAILY_CAP || 2), X_BR_GAP = Number(env.X_BR_MIN_GAP || 360);
+const X_BR_HOURS = String(env.X_BR_HOURS || "12,19").split(",").map(Number), X_BR_AFTER = Number(env.X_BR_AFTER_DAYS || 2);
+const X_BR_LATE = 3;   // hours a post may be late (a run that didn't start, a failed post): after that, the next time
 const brFiles = {};
 // a store's price of a game in Brazil, or why it can't be posted: { price, msrp, pct, ends } or { no }
 function brazilPrice(plat, ids) {
@@ -930,22 +934,54 @@ const NETWORKS = {
 };
 
 // the account in Portuguese (above), on its own Buffer account. A skipped post isn't a failure, and doesn't count as posted (postNow)
+const brLog = () => Object.assign({ at: [] }, read("social/x-br-log.json", {}));   // { at: [when], games: { key: when }, plat: the last one's store }
 NETWORKS["x-br"] = {
   ready: () => env.BUFFER_BR_API_KEY && env.BUFFER_X_BR_CHANNEL_ID,
   async post(p) {
-    const file = "social/x-br-log.json", now = Date.now(), at = (read(file, {}).at || []).filter(t => now - Date.parse(t) < 7 * 864e5);
-    const dayOf = t => new Date(t).toLocaleDateString("en-CA", { timeZone: BR.tz });
-    if (!String(p.id || "").startsWith("resend:")) {   // a post sent by hand goes out whatever the day's count
-      if (at.filter(t => dayOf(t) === dayOf(now)).length >= X_BR_DAILY) return "skipped (" + X_BR_DAILY + " posts today, X_BR_DAILY_CAP)";
-      if (at.some(t => now - Date.parse(t) < X_BR_GAP * 60000)) return "skipped (the last one is under " + X_BR_GAP + " minutes old, X_BR_MIN_GAP)";
-    }
     const q = brazilPost(p);
     if (q.no) return "skipped (" + q.no + ")";
     const id = await viaBuffer(env.BUFFER_X_BR_CHANNEL_ID, brazilText(q), q.image || q.hero || q.pics ? pic(q, 1600, "wide") : "", noConsoles(q.name), null, env.BUFFER_BR_API_KEY);
-    write(file, { at: at.concat(new Date(now).toISOString()) });
+    const log = brLog(), now = new Date().toISOString(), games = Object.assign(brazilPosted(log), { [gameOf(p)]: now });
+    Object.keys(games).forEach(k => { if (Date.parse(games[k]) < Date.now() - REPOST_DAYS * 864e5) delete games[k]; });
+    write("social/x-br-log.json", { at: log.at.filter(t => Date.now() - Date.parse(t) < 7 * 864e5).concat(now), games, plat: q.plat });
     return id;
   }
 };
+// the deals the other networks posted in the last week (social/sent.json, by the queue's ids) that are still on sale: [{ plat, g, at }]
+function postedDeals() {
+  const sent = read("social/sent.json", {}).sent || {}, byId = {};
+  return Object.keys(sent).map(id => {
+    const [, plat, key] = /^(xbox|ps):(.+?):\d{4}-/.exec(id) || [];
+    if (!plat) return null;
+    if (!byId[plat]) { byId[plat] = {}; salesOf(plat).forEach(g => { byId[plat][g.productId] = g; }); }
+    const g = byId[plat][key];
+    return g && Number(g.price) > 0 && Number(g.msrp) > Number(g.price) ? { plat, g, at: sent[id] } : null;
+  }).filter(Boolean);
+}
+// the games posted in Portuguese. Its first posts (December 2026) went out in the other networks' runs and only their times were kept
+const brazilPosted = log => log.games || Object.fromEntries(postedDeals().filter(d => log.at.some(t => Math.abs(Date.parse(t) - Date.parse(d.at)) < 3 * 60000))
+  .map(d => [editionKey(d.g.title), d.at]));
+// the next one, when one of its times has come: the other store than the last one's first, the biggest discount in Brazil first
+async function brazilNext() {
+  const log = brLog(), dayOf = t => new Date(t).toLocaleDateString("en-CA", { timeZone: BR.tz }), today = dayOf(Date.now());
+  const hourOf = t => Number(new Date(t).toLocaleString("en-US", { timeZone: BR.tz, hour: "numeric", hourCycle: "h23" })), hour = hourOf(Date.now());
+  const slot = X_BR_HOURS.find(h => hour >= h && hour < h + X_BR_LATE), done = log.at.filter(t => dayOf(t) === today);
+  if (slot === undefined || done.length >= X_BR_HOURS.length || done.some(t => hourOf(t) >= slot))
+    return console.log("In Portuguese: " + (slot === undefined ? "not its time (" + X_BR_HOURS.join(":00, ") + ":00 in Brasília)" : "already posted"));
+  const games = brazilPosted(log), days = t => Math.round((Date.parse(today) - Date.parse(dayOf(t))) / 864e5), seen = {};
+  const ok = postedDeals().filter(d => days(d.at) >= X_BR_AFTER && !games[editionKey(d.g.title)])
+    .map(d => Object.assign(d, { q: brazilPost({ plat: d.plat, key: d.g.productId, rkey: d.g.key, name: d.g.title, deal: d.g, other: otherDeal(d.plat, d.g.title) }) }))
+    .filter(d => !d.q.no && !seen[editionKey(d.g.title)] && (seen[editionKey(d.g.title)] = 1));
+  ok.sort((a, b) => (a.q.plat === log.plat) - (b.q.plat === log.plat) || b.q.deal.pct - a.q.deal.pct || a.at.localeCompare(b.at));
+  console.log("In Portuguese: " + ok.length + " deals to choose from" + (ok.length ? ": " + ok.map(x => x.q.name + " (" + PLAT[x.q.plat].name + ", " + x.q.deal.pct + "%, posted in English " + dayOf(x.at) + ")").join("; ") : ""));
+  if (!ok.length) return;
+  const p = dealPost(ok[0].plat, ok[0].g), dir = path.join(DATA, "social", "img"), start = p.plat + "-deal-", id = "-" + String(p.key).replace(/[^A-Za-z0-9]/g, "").slice(0, 40) + "-";
+  // the picture drawn for the post in English (jobs/social-card.js: <plat>-deal-<date>-<id>-wide.jpg, the newest)
+  const img = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter(f => f.startsWith(start) && f.slice(start.length + 8).startsWith(id) && f.endsWith("-wide.jpg")).sort().pop();
+  if (img) p.pics = { wide: { url: SITE + "/social-img/" + img } };
+  if (DRY) return console.log("\n" + brazilText(brazilPost(p)) + "\n(dry run: not sent)");
+  await postNow(p, ["x-br"]);
+}
 
 // Buffer's API (api.buffer.com, GraphQL), for X and Pinterest: Buffer posts right away, with the picture. On X, X's own
 // per-post fees don't apply; on Pinterest, no Pinterest app (or its Standard access review) is needed.
@@ -1044,6 +1080,8 @@ function enqueue(name, posts) {
   write(file, { items });
   console.log("Queued " + posts.length + "; " + items.length + " waiting in " + file);
 }
+// a waiting deal's game, by the key both stores share
+const gameOf = it => editionKey(it.name || String(it.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""));
 async function postNow(p, nets) {
   let any = false;
   if (p.pics) for (const k of Object.keys(p.pics)) {   // a deal picture the site can't serve (yet): the plain poster instead
@@ -1083,7 +1121,7 @@ async function next(nets) {
   let p = waiting.find(it => it.plat === "franchise");
   // the games posted lately, by the key both stores share: a deal of a game the other store posted in the last
   // REPOST_DAYS is dropped, for when both store runs picked it before either's pick was uploaded
-  const games = log.games || (log.games = {}), gameOf = it => editionKey(it.name || String(it.title).replace(/ – \d+% off \((Xbox|PlayStation)\)$/, ""));
+  const games = log.games || (log.games = {});
   const dupe = it => { const g = it.deal && STORES.includes(it.plat) && games[gameOf(it)];
     return !!g && g.plat !== it.plat && Date.now() - Date.parse(g.at) < REPOST_DAYS * 864e5; };
   waiting.filter(dupe).forEach(it => { console.log("Dropped: " + it.title + " (posted on " + PLAT[games[gameOf(it)].plat].name + " " + games[gameOf(it)].at.slice(0, 10) + ")");
@@ -1121,8 +1159,12 @@ async function next(nets) {
   if (nets.includes("facebook") || nets.includes("instagram"))   // what the Meta secrets look like, without showing them
     console.log("FB_PAGE_TOKEN: " + shape(env.FB_PAGE_TOKEN) + "; FB_PAGE_ID: " + (/^\d+$/.test(env.FB_PAGE_ID || "") ? "a number (good)" : "not a number") +
                 "; IG_USER_ID: " + (!env.IG_USER_ID ? "not set" : /^\d+$/.test(env.IG_USER_ID) ? "a number (good)" : "not a number"));
-  if (mode === "next") return next(nets);
+  if (mode === "next") {   // the account in Portuguese has its own times and order
+    await next(nets.filter(n => n !== "x-br"));
+    return nets.includes("x-br") ? brazilNext() : undefined;
+  }
   if (mode === "resend") return resendPost(nets);
+  if (nets.includes("x-br")) nets.splice(nets.indexOf("x-br"), 1);
   const job = mode === "franchise" ? franchisePosts() : await dealPosts(plat);
   // SOCIAL_NOW=1 (a manual run): post right away instead of queueing
   const now = env.SOCIAL_NOW === "1";
