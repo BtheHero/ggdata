@@ -6,7 +6,9 @@
 // price in a region's store and currency, or at least N% off there ({game id: US price (older alerts), {p, c, r} or {pct, r}},
 // lib/accounts.js fb_target in the site), from that region's price file (<xbox|ps>_prices_<region>.json).
 // Each person gets at most one email and one notification a run, listing everything new. A game is only mentioned again
-// when its price drops further, or after its sale ended and a new one started (data/alerts_sent.json remembers).
+// when its price drops further, or after its sale ended and a new one started (data/alerts_sent.json remembers:
+// {uid: {game id: {p: price, d: day, c: currency (none: USD), r: the region whose store it's from (none: told before this was kept)}}}).
+// Someone who picks another region isn't told again about the sales they already know: the price there is only noted.
 //
 // Secrets: SOURCE_API (or ALERTS_API + SITE_URL), ALERT_KEY, RESEND_API_KEY (email; BREVO_API_KEY when Resend's allowance runs out), VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (push),
 // FCM_SERVICE_ACCOUNT (the app's notifications: the Firebase project's service account key, the whole JSON file).
@@ -48,6 +50,8 @@ function inRegion(id, x, code) {
   const p = f && [x.key, id, x.pid].filter(Boolean).map(k => f.up[String(k).toUpperCase()]).find(Boolean);
   return p ? Object.assign({}, x, { price: Number(p[0]) || 0, msrp: Number(p[1]) || Number(p[0]) || 0, currency: f.currency, region: code, ends: null }) : null;
 }
+// what alerts_sent.json keeps of a game someone was told about: the price, the day, the currency (none: USD) and the store's region
+const noted = (x, d) => Object.assign({ p: x.price, d }, x.currency && x.currency !== "USD" ? { c: x.currency } : {}, { r: x.region || "US" });
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -251,7 +255,11 @@ async function main() {
       if (!(x.price > 0)) return;
       const onSale = !!wx && wx.price > 0 && wx.msrp > wx.price + 0.009;
       if (!(hit || onSale)) { delete mine[id]; return; }   // nothing to tell: told again at the next sale
-      if (mine[id] && (mine[id].c || "USD") === (x.currency || "USD") && x.price >= mine[id].p - 0.009) return;   // already told at this price or lower
+      const was = mine[id], cur = x.currency || "USD", reg = x.region || "US";
+      // already told about this sale, at another region's price (the person picked another region): the new store's price is
+      // noted, for its next drop, and nothing is sent. (Not a price alert just reached: that's news)
+      if (was && !hit && (was.r ? was.r !== reg : (was.c || "USD") !== cur)) { mine[id] = noted(x, was.d); return; }
+      if (was && (was.c || "USD") === cur && x.price >= was.p - 0.009) return;   // already told at this price or lower
       items.push({ id, x, kind: hit ? "target" : "sale", target });
     });
     if (!items.length) { if (Object.keys(mine).length) sent[u.uid] = mine; else delete sent[u.uid]; continue; }
@@ -283,7 +291,7 @@ async function main() {
         catch (e) { if (e.statusCode === 404 || e.statusCode === 410) gone.push(s.endpoint); else console.log("Push failed: " + (e.statusCode || e.message)); }
       }
     }
-    if (delivered) { list.forEach(i => { mine[i.id] = { p: i.x.price, d: today }; if (i.x.currency && i.x.currency !== "USD") mine[i.id].c = i.x.currency; }); people++; games += list.length; }
+    if (delivered) { list.forEach(i => { mine[i.id] = noted(i.x, today); }); people++; games += list.length; }
     if (Object.keys(mine).length) sent[u.uid] = mine; else delete sent[u.uid];
   }
   if (tested.length && !DRY) await fetch(API, { method: "POST", body: JSON.stringify({ action: "alert_tested", key: process.env.ALERT_KEY, tests: tested }) }).catch(() => {});
